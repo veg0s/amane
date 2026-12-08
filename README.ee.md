@@ -89,7 +89,7 @@ cp -r examples/plugins/local.qbjackett "$AMANE_DATA_DIR/plugins/sources/"
 | 插件能碰什么 | `HostServices` 三项能力, 不是 `Repository`; 种子只能写主机指定的 `staging_dir`, 提交时按目录归属核对 |
 | 下载为什么不扇出 | "完成"只有下载器知道; handler 只落回执, 扫描由插件周期任务提交, 不在下载链上 |
 | 生命周期 | `PluginRuntime` 随 rebuild 整体替换, 先起新再停旧(反序会留空窗); routes/jobs/backend **分别容错**, 坏 job 不该让设置页消失 |
-| 加一个任务类型 | 要同步 8 处(枚举、handler 注册、结果联合、两处测试守卫、web 三处穷举表与 i18n), 漏一处就是硬失败 |
+| 加一个任务类型 | 要同步 10 处(枚举、handler 注册、结果联合、两处测试守卫、列表标题、web 三处穷举表与 i18n), 漏一处就是硬失败 |
 
 ## 验证
 
