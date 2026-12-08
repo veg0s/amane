@@ -104,6 +104,7 @@ export const TASK_TYPES = exhaustiveTuple<TaskType>()(
   "semantic_index",
   "semantic_benchmark",
   "actor_push",
+  "download",
 );
 
 export const DOWNLOADABLE_RESOURCES = exhaustiveTuple<DownloadableResource>()(

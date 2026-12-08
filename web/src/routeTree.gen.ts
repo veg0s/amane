@@ -34,6 +34,7 @@ import { Route as LibrariesIndexRouteImport } from './routes/libraries.index'
 import { Route as LibrariesLibraryIdRouteImport } from './routes/libraries.$libraryId'
 import { Route as MetaIndexRouteImport } from './routes/meta.index'
 import { Route as MetaMetadataIdRouteImport } from './routes/meta.$metadataId'
+import { Route as PluginPluginIdRouteImport } from './routes/plugin.$pluginId'
 import { Route as SavedQueriesIndexRouteImport } from './routes/saved-queries.index'
 import { Route as SavedQueriesQueryIdRouteImport } from './routes/saved-queries.$queryId'
 import { Route as CatalogKindFacetIdRouteImport } from './routes/catalog.$kind_.$facetId'
@@ -163,6 +164,11 @@ const MetaMetadataIdRoute = MetaMetadataIdRouteImport.update({
   path: '/$metadataId',
   getParentRoute: () => MetaRoute,
 } as any)
+const PluginPluginIdRoute = PluginPluginIdRouteImport.update({
+  id: '/plugin/$pluginId',
+  path: '/plugin/$pluginId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SavedQueriesIndexRoute = SavedQueriesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -200,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/feeds/sources': typeof FeedsSourcesRoute
   '/libraries/$libraryId': typeof LibrariesLibraryIdRoute
   '/meta/$metadataId': typeof MetaMetadataIdRoute
+  '/plugin/$pluginId': typeof PluginPluginIdRoute
   '/saved-queries/$queryId': typeof SavedQueriesQueryIdRoute
   '/actors/': typeof ActorsIndexRoute
   '/catalog/': typeof CatalogIndexRoute
@@ -224,6 +231,7 @@ export interface FileRoutesByTo {
   '/feeds/sources': typeof FeedsSourcesRoute
   '/libraries/$libraryId': typeof LibrariesLibraryIdRoute
   '/meta/$metadataId': typeof MetaMetadataIdRoute
+  '/plugin/$pluginId': typeof PluginPluginIdRoute
   '/saved-queries/$queryId': typeof SavedQueriesQueryIdRoute
   '/actors': typeof ActorsIndexRoute
   '/catalog': typeof CatalogIndexRoute
@@ -255,6 +263,7 @@ export interface FileRoutesById {
   '/feeds/sources': typeof FeedsSourcesRoute
   '/libraries/$libraryId': typeof LibrariesLibraryIdRoute
   '/meta/$metadataId': typeof MetaMetadataIdRoute
+  '/plugin/$pluginId': typeof PluginPluginIdRoute
   '/saved-queries/$queryId': typeof SavedQueriesQueryIdRoute
   '/actors/': typeof ActorsIndexRoute
   '/catalog/': typeof CatalogIndexRoute
@@ -287,6 +296,7 @@ export interface FileRouteTypes {
     | '/feeds/sources'
     | '/libraries/$libraryId'
     | '/meta/$metadataId'
+    | '/plugin/$pluginId'
     | '/saved-queries/$queryId'
     | '/actors/'
     | '/catalog/'
@@ -311,6 +321,7 @@ export interface FileRouteTypes {
     | '/feeds/sources'
     | '/libraries/$libraryId'
     | '/meta/$metadataId'
+    | '/plugin/$pluginId'
     | '/saved-queries/$queryId'
     | '/actors'
     | '/catalog'
@@ -341,6 +352,7 @@ export interface FileRouteTypes {
     | '/feeds/sources'
     | '/libraries/$libraryId'
     | '/meta/$metadataId'
+    | '/plugin/$pluginId'
     | '/saved-queries/$queryId'
     | '/actors/'
     | '/catalog/'
@@ -367,6 +379,7 @@ export interface RootRouteChildren {
   SchedulesRoute: typeof SchedulesRoute
   SettingsRoute: typeof SettingsRoute
   TasksRoute: typeof TasksRoute
+  PluginPluginIdRoute: typeof PluginPluginIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -546,6 +559,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MetaMetadataIdRouteImport
       parentRoute: typeof MetaRoute
     }
+    '/plugin/$pluginId': {
+      id: '/plugin/$pluginId'
+      path: '/plugin/$pluginId'
+      fullPath: '/plugin/$pluginId'
+      preLoaderRoute: typeof PluginPluginIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/saved-queries/': {
       id: '/saved-queries/'
       path: '/'
@@ -666,6 +686,7 @@ const rootRouteChildren: RootRouteChildren = {
   SchedulesRoute: SchedulesRoute,
   SettingsRoute: SettingsRoute,
   TasksRoute: TasksRoute,
+  PluginPluginIdRoute: PluginPluginIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

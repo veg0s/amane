@@ -71,7 +71,8 @@
     "delete": "删除",
     "semantic_index": "语义索引",
     "semantic_benchmark": "性能测试",
-    "actor_push": "推送演员"
+    "actor_push": "推送演员",
+    "download": "下载"
   },
   "loadMoreChildren": "加载更多 ({{count}})",
   "logView": {
@@ -143,7 +144,11 @@
     "actorPushNotFound": "未找到 {{value}}",
     "actorPushNoImage": "无头像 {{value}}",
     "actorPushMissing": "缺少演员 {{value}}",
-    "actorPushFailed": "失败 {{value}}"
+    "actorPushFailed": "失败 {{value}}",
+    "downloadAccepted": "已下发到下载器",
+    "downloadRejected": "下载器拒绝",
+    "downloadSavepath": "保存路径: {{value}}",
+    "downloadTracker": "索引器: {{value}}"
   },
   "status": {
     "queued": "排队中",
@@ -166,7 +171,8 @@
       "delete": "删除",
       "semantic_index": "语义索引",
       "semantic_benchmark": "性能测试",
-      "actor_push": "推送演员"
+      "actor_push": "推送演员",
+      "download": "下载"
     },
     "cleanup": {
       "remove_missing_files": {

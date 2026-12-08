@@ -25,6 +25,12 @@
     "film_metadata": "影片元数据",
     "playback": "播放",
     "actor_profile": "演员档案",
-    "actor_image": "演员头像"
-  }
+    "actor_image": "演员头像",
+    "integration": "集成"
+  },
+  "open": "打开",
+  "openInNewTab": "新标签页打开",
+  "backToPlugins": "返回插件列表",
+  "panelMissingTitle": "插件页面不可用",
+  "panelMissing": "该插件没有声明自带页面，或已被卸载、禁用。"
 }

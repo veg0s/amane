@@ -81,6 +81,8 @@ function resultBranch(result: TaskResult, failed: boolean): ReactNode {
       return <BenchmarkFigures result={result} />;
     case "actor_push":
       return <ActorPushSummary result={result} />;
+    case "download":
+      return <DownloadSummary result={result} />;
     case "refresh":
     case "cleanup":
     case "upscale":
@@ -115,6 +117,34 @@ function SemanticCounts({ result }: { result: Extract<TaskResult, { type: "seman
         </Badge>
       )}
     </Group>
+  );
+}
+
+function DownloadSummary({ result }: { result: Extract<TaskResult, { type: "download" }> }) {
+  const { t } = useTranslation("tasks");
+  return (
+    <Stack gap="xs">
+      <Group gap="xs">
+        <Badge variant="light" color={result.accepted ? "teal" : "red"}>
+          {result.accepted ? t("result.downloadAccepted") : t("result.downloadRejected")}
+        </Badge>
+        {result.tracker ? (
+          <Badge variant="light" color="blue">
+            {t("result.downloadTracker", { value: result.tracker })}
+          </Badge>
+        ) : null}
+      </Group>
+      {result.savepath ? (
+        <Text size="xs" c="dimmed" ff="monospace" style={{ wordBreak: "break-all" }}>
+          {t("result.downloadSavepath", { value: result.savepath })}
+        </Text>
+      ) : null}
+      {result.detail ? (
+        <Text size="xs" c={result.accepted ? "dimmed" : "red"}>
+          {result.detail}
+        </Text>
+      ) : null}
+    </Stack>
   );
 }
 

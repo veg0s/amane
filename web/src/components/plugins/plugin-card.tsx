@@ -1,5 +1,6 @@
 import { Badge, Card, Group, Stack, Switch, Text } from "@mantine/core";
-import { IconSettings, IconTrash } from "@tabler/icons-react";
+import { IconExternalLink, IconSettings, IconTrash } from "@tabler/icons-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PluginResponse } from "@/client/types.gen";
@@ -15,6 +16,7 @@ import { confirm } from "@/lib/confirm";
  */
 export function PluginCard({ plugin }: { plugin: PluginResponse }) {
   const { t } = useTranslation(["plugins", "common"]);
+  const navigate = useNavigate();
   const mutation = useUpdatePlugin();
   const uninstall = useUninstallPlugin();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -85,6 +87,23 @@ export function PluginCard({ plugin }: { plugin: PluginResponse }) {
         </Group>
 
         <Group gap={4} justify="flex-end" mt="auto">
+          {/* 自带页面的插件 (集成类) 给一个入口; 页面由 /plugin-ui/<id>/ 直出. */}
+          {plugin.descriptor.ui ? (
+            <HintedActionIcon
+              variant="subtle"
+              size="sm"
+              onClick={() =>
+                void navigate({
+                  to: "/plugin/$pluginId",
+                  params: { pluginId: plugin.descriptor.id },
+                })
+              }
+              label={t("open")}
+              disabled={pending}
+            >
+              <IconExternalLink size={16} />
+            </HintedActionIcon>
+          ) : null}
           {configurable ? (
             <HintedActionIcon
               variant="subtle"

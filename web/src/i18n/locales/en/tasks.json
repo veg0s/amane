@@ -83,7 +83,8 @@
     "delete": "Delete",
     "semantic_index": "Semantic index",
     "semantic_benchmark": "Benchmark",
-    "actor_push": "Push actors"
+    "actor_push": "Push actors",
+    "download": "Download"
   },
   "loadMoreChildren": "Load more ({{count}})",
   "loadMoreChildren_one": "Load more ({{count}})",
@@ -174,7 +175,11 @@
     "actorPushNotFound": "Not found {{value}}",
     "actorPushNoImage": "No image {{value}}",
     "actorPushMissing": "Missing actors {{value}}",
-    "actorPushFailed": "Failed {{value}}"
+    "actorPushFailed": "Failed {{value}}",
+    "downloadAccepted": "Accepted by downloader",
+    "downloadRejected": "Rejected by downloader",
+    "downloadSavepath": "Save path: {{value}}",
+    "downloadTracker": "Indexer: {{value}}"
   },
   "status": {
     "queued": "Queued",
@@ -198,7 +203,8 @@
       "delete": "Delete",
       "semantic_index": "Semantic index",
       "semantic_benchmark": "Benchmark",
-      "actor_push": "Push actors"
+      "actor_push": "Push actors",
+      "download": "Download"
     },
     "cleanup": {
       "remove_missing_files": {

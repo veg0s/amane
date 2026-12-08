@@ -25,6 +25,12 @@
     "film_metadata": "Film metadata",
     "playback": "Playback",
     "actor_profile": "Actor profile",
-    "actor_image": "Actor image"
-  }
+    "actor_image": "Actor image",
+    "integration": "Integration"
+  },
+  "open": "Open",
+  "openInNewTab": "Open in new tab",
+  "backToPlugins": "Back to plugins",
+  "panelMissingTitle": "Plugin page unavailable",
+  "panelMissing": "This plugin declares no bundled page, or it was uninstalled or disabled."
 }
