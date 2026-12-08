@@ -3,7 +3,7 @@ name: CLI
 on:
   workflow_dispatch:
   push:
-    branches: [main, develop]
+    branches: [main, develop, ee]
   pull_request:
     branches: [main, develop]
 
