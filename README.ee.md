@@ -105,6 +105,8 @@ cd web && pnpm check                    # oxlint + oxfmt + tsc + i18n
   实测 搜索 → 下发 → qb 接受(`save_path`、标签、`progress=1` 全部正确)→ 完成 → `REFRESH` `added=1` → 媒体入库.
 - **界面**: playwright + firefox 渲染四个视图, 无 JS 报错.
 - **CI**: `ci-static`(含 pyright / ty / openapi diff / 前端检查) · `ci-test` · `ci-windows` 全绿.
+- **CI 覆盖本分支**: `ee` 已加入 `ci.yaml` / `cli.yaml` 的 `push.branches`, 推送到这里会跑完整 CI;
+  提 PR 到 `main` 同样触发(`pull_request` 的目标分支仍是 `main` / `develop`).
 
 ## 已知限制
 
