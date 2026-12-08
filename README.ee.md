@@ -76,6 +76,25 @@ cp -r examples/plugins/local.qbjackett "$AMANE_DATA_DIR/plugins/sources/"
 
 每个标签页都有「测试 / 取消 / 保存」, 测试用的是**表单当前值**, 不必先保存. 之后在「搜索下载」里搜关键词、选目标库、行内下发.
 
+## 获取产物
+
+发布由 tag 触发: `git tag v0.33.1 && git push origin v0.33.1` 会并行跑 Windows 打包、CLI 交叉编译与 Docker 构建,
+并把产物挂到同一个 Release 上.
+
+| 产物 | 位置 |
+| ------ | ------ |
+| Windows x64 桌面版 | Release 里的 `Amane-v<版本>-windows-x64.zip` |
+| Linux x64 / arm64 | Release 里的 `amane-linux-amd64` / `amane-linux-arm64` (CLI 二进制) |
+| Docker (多架构) | `docker pull ghcr.io/veg0s/amane:latest` (linux/amd64 + linux/arm64) |
+| 校验和 | 同 Release 的 `SHA256SUMS` |
+
+```bash
+# 打一次发布
+git tag v0.33.2 && git push origin v0.33.2
+```
+
+Android 的 APK 暂未启用(需要签名材料, 见下); macOS 与文档站改为仅手动触发, 不随 tag 自动跑.
+
 ## 开发要点
 
 完整版见 [docs/dev/plugin-api-v2.md](docs/dev/plugin-api-v2.md) 与 [docs/dev/plugins.md](docs/dev/plugins.md#集成类插件-api-v2). 摘要:
@@ -110,6 +129,8 @@ cd web && pnpm check                    # oxlint + oxfmt + tsc + i18n
 
 ## 已知限制
 
+- **Android APK 未启用**: `android-app.yml` 需要 4 个签名 secrets(`ANDROID_KEYSTORE_BASE64` 等)且只由 `app-*` tag 触发,
+  fork 里没有这些材料, 因此这一轮未纳入发布.
 - 下载器只有 qbittorrent、索引器只有 Jackett 两种实现, 类型选择框是只读的.
 - qb ≥ 5.2 的 API Key 路径只有单测覆盖; 端到端跑的是 4.6.3 的用户名密码登录.
 - 真实 Jackett 未做端到端(用的是 Torznab XML 假服务端); Torznab 是 Jackett 对外承诺的稳定层, 风险集中在解析, 已由单测覆盖.
