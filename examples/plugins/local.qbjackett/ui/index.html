@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>qbittorrent + Jackett</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body data-theme="">
+  <header class="bar">
+    <strong>qbittorrent + Jackett</strong>
+    <span class="note">由插件 local.qbjackett 提供</span>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" data-tab="qb" class="active" role="tab">下载器</button>
+    <button type="button" data-tab="jackett" role="tab">索引器</button>
+    <button type="button" data-tab="search" role="tab">搜索下载</button>
+  </nav>
+
+  <main>
+    <!-- 下载器 -->
+    <section id="tab-qb" role="tabpanel">
+      <div class="grid">
+        <label for="qb-kind">类型</label>
+        <select id="qb-kind" disabled><option value="qbittorrent">qbittorrent</option></select>
+
+        <label for="qb-host">地址</label>
+        <div class="row2">
+          <input id="qb-host" type="text" placeholder="192.168.1.10 或 http://qb.example.com" autocomplete="off">
+          <input id="qb-port" type="number" min="1" max="65535" placeholder="8080" aria-label="端口">
+        </div>
+        <div class="hint">端口留空则用默认 8080; 反向代理带路径时可直接在地址里写全。</div>
+
+        <label for="qb-user">用户名</label>
+        <input id="qb-user" type="text" autocomplete="off" placeholder="使用 API Key 时可留空">
+
+        <label for="qb-pass">密码</label>
+        <input id="qb-pass" type="password" autocomplete="new-password" placeholder="使用 API Key 时可留空">
+
+        <label for="qb-key">API Key</label>
+        <input id="qb-key" type="password" autocomplete="off" placeholder="qb >= 5.2 的 qbt_ 开头密钥, 优先于用户名密码">
+
+        <label for="qb-paused">下发后暂停</label>
+        <select id="qb-paused"><option value="false">否</option><option value="true">是</option></select>
+      </div>
+
+      <h3>下载目录映射</h3>
+      <p class="hint" style="grid-column:auto">
+        标签或分类命中后, 该媒体库执行"扫描新文件". 下发时用这里的路径作 qb 的保存目录。
+        若 qb 与本服务不在同一路径视图 (容器/另一台机), 请在"qb 侧路径"里填 qb 看到的目录。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:26%">标签 / 分类</th>
+            <th style="width:30%">媒体库</th>
+            <th>保存路径 / 视频模板</th>
+            <th style="width:80px"></th>
+          </tr>
+        </thead>
+        <tbody id="qb-mappings"></tbody>
+      </table>
+      <div class="actions">
+        <button type="button" class="btn tiny" id="qb-add-mapping">添加映射</button>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn" id="qb-test">测试</button>
+        <button type="button" class="btn" id="qb-reset">取消</button>
+        <button type="button" class="btn primary" id="qb-save">保存</button>
+        <span class="status" id="qb-status"></span>
+      </div>
+    </section>
+
+    <!-- 索引器 -->
+    <section id="tab-jackett" role="tabpanel" hidden>
+      <div class="grid">
+        <label for="jk-kind">类型</label>
+        <select id="jk-kind" disabled><option value="jackett">jackett</option></select>
+
+        <label for="jk-host">地址</label>
+        <div class="row2">
+          <input id="jk-host" type="text" placeholder="192.168.1.10 或 http://jackett.example.com" autocomplete="off">
+          <input id="jk-port" type="number" min="1" max="65535" placeholder="9117" aria-label="端口">
+        </div>
+        <div class="hint">端口留空则用默认 9117。API Key 在 Jackett 的 Dashboard 页顶部的 "API Key"。</div>
+
+        <label for="jk-key">API Key</label>
+        <input id="jk-key" type="password" autocomplete="off" placeholder="Jackett 设置页里的 API Key">
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn" id="jk-test">测试</button>
+        <button type="button" class="btn" id="jk-reset">取消</button>
+        <button type="button" class="btn primary" id="jk-save">保存</button>
+        <span class="status" id="jk-status"></span>
+      </div>
+    </section>
+
+    <!-- 搜索 -->
+    <section id="tab-search" role="tabpanel" hidden>
+      <div class="toolbar">
+        <div class="grow">
+          <label class="sr-only" for="search-q">关键词</label>
+          <input id="search-q" type="text" placeholder="番号 / 标题 / 关键词">
+        </div>
+        <button type="button" class="btn primary" id="search-go">搜索</button>
+        <div class="pick">
+          <label class="sr-only" for="search-lib">目标媒体库</label>
+          <select id="search-lib"></select>
+        </div>
+      </div>
+      <div class="hint" id="search-echo">选择目标媒体库后可查看它的保存路径与视频路径模板。</div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>标题</th>
+            <th style="width:90px">大小</th>
+            <th style="width:80px">做种/连接</th>
+            <th style="width:120px">索引器</th>
+            <th style="width:80px"></th>
+          </tr>
+        </thead>
+        <tbody id="search-rows"></tbody>
+      </table>
+      <div class="empty" id="search-empty">输入关键词开始搜索。</div>
+    </section>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
