@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.33.2
+
+容器化验证暴露的兼容性问题, 只影响集成插件, 服务端与前端无变化.
+
+### 🐛 修复
+
+- **qbittorrent 5.x 登录被误判为失败**: 5.x 登录成功是 `204` + 空 body (4.x 是 `200 "Ok."`), 且会话 cookie 名为 `QBT_SID_<端口>`; 原先按 4.x 判定会把成功当密码错误
+- **共享会话导致二次登录失败**: 宿主 WebClient 底层 curl_cffi 会话的 cookie 仓在进程内共享, 同一主机已登录时 qb 直接回 `204` 且不再重发 cookie; 改为用一次只读调用确认已认证
+- **qbittorrent 5.x 下发被误判为拒绝**: 5.x `torrents/add` 返回 JSON (`added_torrent_ids` / `success_count`), 4.x 才是 `Ok.`, 两种都认
+
 ## v0.33.1
 
 插件 API v2 与集成插件, 见 [README.ee.md](README.ee.md).
