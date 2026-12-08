@@ -1,9 +1,8 @@
 name: macOS app
 
 on:
-  push:
-    tags:
-      - "v*"
+  # 本 fork 只发 Windows / Linux / Docker, macOS 没有签名材料且不在发布范围内.
+  # 保留手动入口: 需要时可在 Actions 页单独跑, 不随 v* tag 自动触发.
   workflow_dispatch:
 
 permissions:

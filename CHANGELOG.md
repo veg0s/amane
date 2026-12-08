@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.33.1
+
+插件 API v2 与集成插件, 见 [README.ee.md](README.ee.md).
+
+### ✨ 新功能
+
+- **插件 API v2**: 新增 `integration` 能力, 插件可自带 HTTP 路由、周期任务与页面; v1 插件行为不变
+- **下载任务**: 新增 `TaskType.DOWNLOAD`, 下载进入统一的任务列表与日志, 执行体由插件提供
+- **qbittorrent + Jackett 集成插件**: `examples/plugins/local.qbjackett`, 搜索 → 下发 → 下载完成自动扫描入库
+
+### 📝 文档
+
+- 新增 `README.ee.md` 与 `docs/dev/plugin-api-v2.md`; `docs/dev/plugins.md` 补 v2 契约
+
 ## v0.33.0
 
 ### ✨ 新功能
