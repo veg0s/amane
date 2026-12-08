@@ -3,6 +3,7 @@ name: CI
 on:
   workflow_dispatch:
   push:
+    # ee 是长期维护的派生分支 (插件 API v2): 推送即跑全套, 不必等 PR.
     branches: [main, develop, ee]
     paths-ignore:
       - "**.md"
