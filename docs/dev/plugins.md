@@ -90,4 +90,55 @@ descriptor 声明来源能力、支持的内容类型、语言、访问 URL、`t
 
 刮削任务的 Hot 配置快照包含 `plugins` section, 其中的密钥字段按 [observability.md](observability.md) 的脱敏规则处理. 插件来源使用与内置来源相同的 `SiteOutcomeRecord` 和 HTTP 记录格式. 任务记录当前保存来源 ID 与插件配置, 不保存 descriptor / version 快照; 插件版本快照与回放兼容性尚未纳入当前 API 版本.
 
-面向社区作者的开发步骤见 [用户文档](../user/plugins.md), 本文只写本仓库主机侧契约. 当前不支持插件自定义任务、数据库迁移、API 路由、React 页面、演员来源、进程隔离、插件自带第三方依赖; 需要其它能力时应先扩展插件 API 版本和对应的权限边界.
+面向社区作者的开发步骤见 [用户文档](../user/plugins.md), 本文只写本仓库主机侧契约. v2 仍不支持插件自定义**任务类型**、数据库迁移、React 页面、演员来源、进程隔离、插件自带第三方依赖; 需要其它能力时应先扩展插件 API 版本和对应的权限边界.
+
+## 集成类插件 (API v2)
+
+v1 只开放"元数据来源"与"播放源"两种能力, 二者都被约束在刮削链上. v2 增加第三种能力 `SourceCapability.INTEGRATION`: 插件不进聚合 DAG, 而是自带 HTTP 路由、周期任务与页面, 并通过受限主机能力提交扫描与下发任务.
+
+`PLUGIN_API_VERSION` 升为 `"2"`, 主机接受 `SUPPORTED_PLUGIN_API_VERSIONS = {"1", "2"}`. 版本号只是闸门: **判定"这是不是集成插件"一律看 `isinstance(plugin, IntegrationPlugin)`, 不看版本串**; `SourceDescriptor.api_version` 的默认值就是这个常量, 因此存量 v1 插件不改一行即被视为 `"2"` 并通过.
+
+### 能力与基类
+
+| 钩子 | 调用时机 | 说明 |
+|---|---|---|
+| `routes(context, config)` | 每次 rebuild, 事件循环内 | 返回路由表; 抛出即视为本轮无路由 |
+| `jobs(context, config)` | 同上 | 周期任务; `run` 必须是协程函数 |
+| `download_backend(context, config)` | 同上 | 提供下载器执行体, 由核心 `DOWNLOAD` 任务调用 |
+
+三项**分别容错**: 一个插件 `jobs()` 抛异常不影响它的路由与页面 —— 设置页正是用户改配置的地方, 不能因为一个坏 job 一起消失. 能力声明与基类双向校验: 声明 `integration` 就必须继承 `IntegrationPlugin`, 反之亦然; 漏声明会让插件的默认能力 `{film_metadata}` 把它带进 `CrawlerFactory` 并污染 `content_routes` 校验.
+
+### 路由
+
+- 固定一条网关 `/{plugin_id}/{subpath:path}` 挂在 `/api/plugin` 下, 请求期查当前 `PluginRuntime` 的路由表. 不动态累加 `APIRoute`: 否则 `/api/docs/openapi.json` 的内容随已装插件浮动, `just generate` 与 CI 的 diff 基线不可判定.
+- 鉴权完全复用 `/api` 那套 (Bearer 或同值 cookie, 写方法另做来源检查), 不需要登记豁免.
+- 路径只支持**整段**占位 `{name}`; 同一 `(方法, 归一化路径)` 重复声明让该插件本轮不可用, 不做"后者覆盖".
+- 每插件一个 `Semaphore(8)` + 单请求 60 秒超时 + 请求体上限 256 KiB. `PluginHttpError(status, detail)` 原样成为 4xx; 其它异常一律 500 通用文案, 异常文本只进日志.
+
+### 周期任务
+
+`PluginRuntime` 每 job 一个 task: 失败指数退避 (上限 `interval × 8` 或 1 小时), 每次执行套 `asyncio.timeout(job.timeout_s)`. 契约要求 `run` 为协程且不得做阻塞 I/O; **卡住事件循环会让整个服务端停止推进**, 与播放源的限制相同. rebuild 时先起新 runtime 再停旧的, 避免两次 tick 之间没有 job 在跑; 状态跨重建必须自己落盘 (插件 `data_dir`).
+
+### 受限主机能力
+
+`PluginContext.host` 是 `HostServices` (元数据/播放插件可能拿到 `None`):
+
+| 能力 | 语义 |
+|---|---|
+| `libraries()` | 媒体库只读快照 (id / name / path / video_template) |
+| `staging_dir` | 插件写种子文件的目录; 只有这里的文件会被 `submit_download` 接受 |
+| `submit_scan(library_id, scrape_pending=)` | 落一条 `REFRESH` (`scan=add`), 返回任务 ID |
+| `submit_download(job)` | 落一条 `DOWNLOAD`, 返回任务 ID |
+
+插件**拿不到 Repository / Worker / FastAPI 应用**: 否则就能绕过任务系统直接写库, 或自己派发后继任务. 需要新能力时先扩展 `HostServices` 并写清权限边界.
+
+`DOWNLOAD` 是内部任务类型: 它不在 `TaskSubmission` 联合里, 因此不能经 `POST /tasks` 提交 —— 载荷含下载器侧保存路径与 staging 文件名, 让客户端手搓既没有意义, 也多一条不受控的写入面.
+
+### 自带页面
+
+- `SourceDescriptor.ui` 是相对插件目录的入口 (必须以 `ui/` 开头, 只允许 `ui/` 子树), 加载期就核对文件存在.
+- 主机按 `/plugin-ui/<id>/<descriptor.ui>` 直出, 根目录是插件目录但**只允许 `ui/` 子树**加扩展名白名单 —— 否则 `/plugin-ui/x/plugin.py` 就能把源码下回来.
+- 该前缀在 `api/spa.py::_RESERVED_PREFIXES` 里登记, 否则 SPA catch-all 会把它回退成壳的 `index.html`.
+- `/plugin-ui/` 与 SPA 壳一样**免鉴权**; `amane_token` cookie 的 path 是 `/api`, 因此页面内发往 `/api/*` 的请求会带上它. 同源 iframe 的 `Sec-Fetch-Site` 是 `same-origin`, 写方法同样放行.
+- **前端是编译产物**: `routeTree.gen.ts` 由 vite 插件扫描 `web/src/routes/` 生成, 运行期没有加载点, 插件无法注入 React 组件. 因此宿主只提供"标题 + 返回 + iframe"的容器页 (`/plugin/<id>`), 页面本身由插件自带.
+- 嵌入时**不能加 `sandbox`**: 带 sandbox 会让 iframe 变成 opaque origin, cookie 不发送, `Sec-Fetch-Site` 变成 cross-site, 插件页所有写请求都会被来源检查拒掉. 同源也意味着插件页可以访问宿主 DOM 与 localStorage —— 这不是新授予的特权 (插件本来进程内可信), 但插件作者要对宿主页面负同等信任责任.
