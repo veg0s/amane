@@ -1248,6 +1248,40 @@ export type DesktopResponse = {
 };
 
 /**
+ * DownloadResult
+ */
+export type DownloadResult = {
+    /**
+     * Type
+     */
+    type?: 'download';
+    /**
+     * Library Id
+     */
+    library_id?: number;
+    /**
+     * Savepath
+     */
+    savepath?: string;
+    /**
+     * Tracker
+     */
+    tracker?: string;
+    /**
+     * Infohash
+     */
+    infohash?: string | null;
+    /**
+     * Accepted
+     */
+    accepted?: boolean;
+    /**
+     * Detail
+     */
+    detail?: string | null;
+};
+
+/**
  * DownloadableResource
  *
  * 影片附属资源类型: 刮削写入 Resource, 整理时按库配置复制到库路径.
@@ -5171,6 +5205,12 @@ export type SourceDescriptor = {
      * Rate Limit
      */
     rate_limit?: number | null;
+    /**
+     * Ui
+     *
+     * 插件自带页面入口, 形如 'ui/index.html'; 只允许 ui/ 子树下的相对路径
+     */
+    ui?: string | null;
 };
 
 /**
@@ -5582,7 +5622,9 @@ export type TaskResponse = {
         type: 'semantic_index';
     } & SemanticIndexResult) | ({
         type: 'semantic_benchmark';
-    } & SemanticBenchmarkResult) | null;
+    } & SemanticBenchmarkResult) | ({
+        type: 'download';
+    } & DownloadResult) | null;
 };
 
 /**
@@ -5598,7 +5640,7 @@ export type TaskStatus = 'queued' | 'running' | 'done' | 'failed';
 /**
  * TaskType
  */
-export type TaskType = 'scrape' | 'organize' | 'refresh' | 'cleanup' | 'upscale' | 'r18_import' | 'actor_scrape' | 'rescrape' | 'scan_invalid' | 'delete' | 'semantic_index' | 'semantic_benchmark' | 'actor_push';
+export type TaskType = 'scrape' | 'organize' | 'refresh' | 'cleanup' | 'upscale' | 'r18_import' | 'actor_scrape' | 'rescrape' | 'scan_invalid' | 'delete' | 'semantic_index' | 'semantic_benchmark' | 'actor_push' | 'download';
 
 /**
  * TaskWorkerResponse

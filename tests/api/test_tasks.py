@@ -182,7 +182,10 @@ class TestSubmitTask:
         schema = await client.get("tasks/schema")
         assert schema.status_code == 200
         covered = set(schema.json()["discriminator"]["mapping"].keys())
-        missing = set(TaskType) - covered
+        # DOWNLOAD 只由集成插件经 HostServices 落库, 不开放 POST /tasks: 它的载荷带下载器侧
+        # 保存路径与 staging 文件名, 让客户端手搓既没有意义, 也多一条不受控的写入面.
+        internal_only = {TaskType.DOWNLOAD}
+        missing = set(TaskType) - covered - internal_only
         assert not missing, f"TaskSubmission missing: {missing}. Add submission model to TaskSubmission union."
 
     @pytest.mark.asyncio(loop_scope="function")

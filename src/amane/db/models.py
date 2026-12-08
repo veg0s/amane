@@ -45,6 +45,8 @@ class TaskType(StrEnum):
     SEMANTIC_INDEX = "semantic_index"
     SEMANTIC_BENCHMARK = "semantic_benchmark"
     ACTOR_PUSH = "actor_push"
+    #: 集成插件把种子下发给下载器. 执行体由插件提供, 核心只负责排队与落结果.
+    DOWNLOAD = "download"
 
 
 class RoutineType(StrEnum):

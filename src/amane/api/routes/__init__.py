@@ -16,6 +16,7 @@ from .media import router as media_router
 from .metadata import router as metadata_router
 from .network import router as network_router
 from .playback import router as playback_router
+from .plugin_gateway import router as plugin_gateway_router
 from .plugins import router as plugins_router
 from .resources import router as resources_router
 from .saved_queries import router as saved_queries_router
@@ -40,6 +41,7 @@ router.include_router(metadata_router)
 router.include_router(network_router)
 router.include_router(playback_router)
 router.include_router(plugins_router)
+router.include_router(plugin_gateway_router)
 router.include_router(actors_router)
 router.include_router(facets_router)
 router.include_router(feeds_router)

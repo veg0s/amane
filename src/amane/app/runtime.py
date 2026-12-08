@@ -23,6 +23,7 @@ from ..handlers import (
     ActorScrapeHandler,
     CleanupHandler,
     DeleteHandler,
+    DownloadHandler,
     LibraryTaskLocks,
     OrganizeHandler,
     R18ImportHandler,
@@ -42,6 +43,7 @@ from ..net.http import RateLimiters, WebClient, site_proxy_overrides
 from ..playback import PlaybackFactory, PlaybackState
 from ..plugins.manager import PluginManager
 from ..plugins.packaging import install_plugin_path, install_plugin_zip, uninstall_plugin_tree
+from ..plugins.runtime import PluginRuntime
 from ..scheduler.worker import MAIN_LOOP_STOP_TIMEOUT, AsyncWorker
 from ..semantic import SemanticService
 
@@ -235,6 +237,7 @@ class AppRuntime:
     r18_db: R18Database | None = None
     agent_service: AgentService | None = None
     plugin_manager: PluginManager | None = None
+    plugin_runtime: PluginRuntime | None = None
     playback_factory: PlaybackFactory | None = None
     playback_state: PlaybackState = field(default_factory=PlaybackState)
     library_locks: LibraryTaskLocks = field(default_factory=LibraryTaskLocks)
@@ -279,6 +282,19 @@ class AppRuntime:
         network = self.config.hot.network
         return (network.browser.model_copy(deep=True), network.proxy)
 
+    def build_plugin_runtime(self) -> PluginRuntime:
+        """构建当前配置下的集成能力集合. 同步: 只做对象装配, 不启动 job."""
+        runtime = PluginRuntime(
+            manager=self.plugin_manager,
+            plugin_configs=self.config.hot.plugins,
+            http_client=self.http_client,
+            web_client=self.web_client,
+            data_dir=self.config.cold.data_dir,
+            repo=self.repo,
+        )
+        runtime.build()
+        return runtime
+
     def _rebuild(self) -> None:
         """重建依赖热配置的对象. 调用方必须持有 ``_rebuild_lock`` (见 ``apply_rebuild``).
 
@@ -316,6 +332,10 @@ class AppRuntime:
         if self.feed_service is not None:
             self.feed_service.set_web_client(self.web_client)
 
+        # 集成插件: 路由表 / 周期任务 / 下载器后端随 rebuild 整体替换 (安装、卸载、启停、改配置都会经过这里).
+        # job 的起停必须在异步段做, 见 ``_apply_rebuild_unlocked``.
+        self.plugin_runtime = self.build_plugin_runtime()
+
         # 仅在语义检索配置变化时重建服务; 未变化时保留已加载的模型与索引缓存.
         if self.semantic is None or self.semantic.config != hot.semantic:
             previous = self.semantic
@@ -344,6 +364,7 @@ class AppRuntime:
                 library_locks=self.library_locks,
                 inventory_store=self.inventory_store,
                 semantic=self.semantic,
+                plugin_runtime=self.plugin_runtime,
             ),
             concurrency=hot.worker.concurrency,
             poll_interval=hot.worker.poll_interval,
@@ -424,12 +445,18 @@ class AppRuntime:
     async def _apply_rebuild_unlocked(self) -> None:
         """必须持有 ``_rebuild_lock``."""
         old_playback = self.playback_factory
+        old_plugin_runtime = self.plugin_runtime
         old_worker = self.worker
         old_r18 = self.r18_handle
         old_browser = self.browser
         self._rebuild()
         old_worker.retire()
         self.worker.start()
+        # 先起新的 job 再停旧的: 反过来的话, 两次 tick 之间会有一段没有任何 job 在跑的空窗.
+        if self.plugin_runtime is not None:
+            await self.plugin_runtime.start()
+        if old_plugin_runtime is not None:
+            await old_plugin_runtime.aclose()
         self._retire_worker(old_worker, old_r18, old_browser)
         if self._retiring:
             logger.warning("workers retiring", count=len(self._retiring))
@@ -551,6 +578,7 @@ def build_handlers(
     semantic: SemanticService,
     library_locks: LibraryTaskLocks | None = None,
     inventory_store: InventoryStore | None = None,
+    plugin_runtime: PluginRuntime | None = None,
 ) -> dict[TaskType, TaskHandler[Any, Any]]:
     # 未启用/缺密钥时 translator 为 None, ScrapeHandler 跳过翻译.
     # 经 _rebuild() 热重载; 代理沿用 network.proxy.
@@ -603,6 +631,10 @@ def build_handlers(
         TaskType.RESCRAPE: RescrapeHandler(repo),
         TaskType.SEMANTIC_INDEX: SemanticIndexHandler(semantic),
         TaskType.SEMANTIC_BENCHMARK: SemanticBenchmarkHandler(semantic),
+        TaskType.DOWNLOAD: DownloadHandler(
+            plugin_runtime,
+            staging_dir=(state_dir / "download_staging") if state_dir is not None else None,
+        ),
     }
     # state_dir 缺省回退 cwd/data (精简构造场景).
     handlers[TaskType.R18_IMPORT] = R18ImportHandler(

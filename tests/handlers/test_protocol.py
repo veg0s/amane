@@ -18,6 +18,7 @@ from amane.handlers.models import (
     ActorScrapeResult,
     CleanupResult,
     DeleteResult,
+    DownloadResult,
     OrganizeResult,
     R18ImportResult,
     RefreshResult,
@@ -140,6 +141,17 @@ RESULT_CASES = [
             measured_at="2026-10-30T02:55:00+08:00",
         ),
         id="semantic_benchmark",
+    ),
+    pytest.param(
+        DownloadResult(
+            library_id=2,
+            savepath="/media/library-b",
+            tracker="mteam",
+            infohash="0123456789abcdef0123456789abcdef01234567",
+            accepted=True,
+            detail=None,
+        ),
+        id="download",
     ),
 ]
 

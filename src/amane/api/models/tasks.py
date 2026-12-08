@@ -16,6 +16,7 @@ from ...handlers import (
     CleanupResult,
     DeletePayload,
     DeleteResult,
+    DownloadResult,
     OrganizePayload,
     OrganizeResult,
     R18ImportPayload,
@@ -58,7 +59,8 @@ TaskResultPayload = Annotated[
     | ActorPushResult
     | RescrapeResult
     | SemanticIndexResult
-    | SemanticBenchmarkResult,
+    | SemanticBenchmarkResult
+    | DownloadResult,
     Field(discriminator="type"),
 ]
 """任务结果按任务类型判别; 各成员自带 `type` 字面量, 前端据此收窄."""

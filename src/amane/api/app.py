@@ -7,6 +7,7 @@ from ..app.bootstrap import start_app
 from ..version import get_version
 from .middleware import CORSPolicyMiddleware, LoggingMiddleware, TokenAuthMiddleware
 from .routes import router
+from .routes.plugin_ui import router as plugin_ui_router
 from .spa import mount_spa
 
 if TYPE_CHECKING:
@@ -49,6 +50,9 @@ def create_app() -> FastAPI:
     app.state.exit_code = 0
     app.state.server = None
     app.include_router(router)
+    # 插件页前缀不在 /api 下 (免 token, 同源 iframe 直接加载静态文件), 故单独挂载;
+    # 必须在 mount_spa 之前, 且前缀已登记进 spa 的保留列表.
+    app.include_router(plugin_ui_router)
     mount_spa(app)  # 必须在 API 路由之后, 以免 catch-all 覆盖 API
     app.add_middleware(TokenAuthMiddleware)
     # token 关闭时不放开跨源, 见 CORSPolicyMiddleware

@@ -2095,6 +2095,61 @@ export const DesktopResponseSchema = {
     title: 'DesktopResponse'
 } as const;
 
+export const DownloadResultSchema = {
+    properties: {
+        type: {
+            type: 'string',
+            const: 'download',
+            title: 'Type',
+            default: 'download'
+        },
+        library_id: {
+            type: 'integer',
+            title: 'Library Id',
+            default: 0
+        },
+        savepath: {
+            type: 'string',
+            title: 'Savepath',
+            default: ''
+        },
+        tracker: {
+            type: 'string',
+            title: 'Tracker',
+            default: ''
+        },
+        infohash: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Infohash'
+        },
+        accepted: {
+            type: 'boolean',
+            title: 'Accepted',
+            default: false
+        },
+        detail: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Detail'
+        }
+    },
+    type: 'object',
+    title: 'DownloadResult'
+} as const;
+
 export const DownloadableResourceSchema = {
     type: 'string',
     enum: [
@@ -9781,7 +9836,7 @@ export const SourceDescriptorSchema = {
         api_version: {
             type: 'string',
             title: 'Api Version',
-            default: '1'
+            default: '2'
         },
         capabilities: {
             items: {
@@ -9850,6 +9905,18 @@ export const SourceDescriptorSchema = {
                 }
             ],
             title: 'Rate Limit'
+        },
+        ui: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Ui',
+            description: '插件自带页面入口, 形如 \'ui/index.html\'; 只允许 ui/ 子树下的相对路径'
         }
     },
     additionalProperties: false,
@@ -10646,6 +10713,9 @@ export const TaskResponseSchema = {
                         },
                         {
                             $ref: '#/components/schemas/SemanticBenchmarkResult'
+                        },
+                        {
+                            $ref: '#/components/schemas/DownloadResult'
                         }
                     ],
                     discriminator: {
@@ -10655,6 +10725,7 @@ export const TaskResponseSchema = {
                             actor_scrape: '#/components/schemas/ActorScrapeResult',
                             cleanup: '#/components/schemas/CleanupResult',
                             delete: '#/components/schemas/DeleteResult',
+                            download: '#/components/schemas/DownloadResult',
                             organize: '#/components/schemas/OrganizeResult',
                             r18_import: '#/components/schemas/R18ImportResult',
                             refresh: '#/components/schemas/RefreshResult',
@@ -10723,7 +10794,8 @@ export const TaskTypeSchema = {
         'delete',
         'semantic_index',
         'semantic_benchmark',
-        'actor_push'
+        'actor_push',
+        'download'
     ],
     title: 'TaskType'
 } as const;

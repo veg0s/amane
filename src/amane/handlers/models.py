@@ -433,3 +433,35 @@ class RescrapeResult(BaseModel):
     submitted: int
     metadata: int = 0
     actors: int = 0
+
+
+# --- DOWNLOAD ---
+
+
+class DownloadPayload(BaseModel):
+    """一次下发. 由集成插件经 ``HostServices.submit_download`` 落成任务.
+
+    ``torrent_ref`` 是 staging 目录内的文件名, 不是绝对路径: 任务载荷会进数据库与导出包,
+    把宿主机路径写进去既不可移植, 也可能在恢复后指到别处. 执行时由 handler 拼出实际路径.
+    """
+
+    provider: str = Field(description="提供下载器的集成插件 ID")
+    library_id: int = Field(description="目标媒体库 ID", json_schema_extra={"x-widget": "LibraryPicker"})
+    title: str = Field(default="", description="展示用标题 (种子名)")
+    savepath: str = Field(default="", description="下载器侧的保存目录 (媒体库路径或其覆盖值)")
+    tracker: str = ""
+    infohash: str | None = None
+    torrent_ref: str = Field(default="", description="staging 目录内的种子文件名; 空表示用 magnet")
+    magnet: str | None = None
+    category: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class DownloadResult(BaseModel):
+    type: Literal[TaskType.DOWNLOAD] = TaskType.DOWNLOAD
+    library_id: int = 0
+    savepath: str = ""
+    tracker: str = ""
+    infohash: str | None = None
+    accepted: bool = False
+    detail: str | None = None

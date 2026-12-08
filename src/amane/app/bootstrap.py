@@ -25,6 +25,7 @@ from ..media import ResourceStore
 from ..observability import setup_logging
 from ..playback import PlaybackFactory, PlaybackState
 from ..plugins.manager import PluginManager
+from ..plugins.runtime import PluginRuntime
 from ..release import ReleaseChecker
 from ..scheduler.cron import CronScheduler
 from ..scheduler.feeds import FeedService
@@ -89,6 +90,8 @@ class AppSession:
         with suppress(asyncio.CancelledError):
             await self._cron_task
         await self.runtime.stop_workers()
+        if self.runtime.plugin_runtime is not None:
+            await self.runtime.plugin_runtime.aclose()
         if self.runtime.playback_factory is not None:
             await self.runtime.playback_factory.aclose()
         if self.runtime.browser is not None:
@@ -183,6 +186,16 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
     library_locks = LibraryTaskLocks()
     inventory_store = InventoryStore()
     semantic_service = SemanticService(repo, resource_store, cold.data_dir, hot.semantic)
+    # 集成插件的路由/任务/下载器必须先于 handler 组装: DOWNLOAD handler 持有它的引用.
+    plugin_runtime = PluginRuntime(
+        manager=plugin_manager,
+        plugin_configs=hot.plugins,
+        http_client=http_client,
+        web_client=web_client,
+        data_dir=cold.data_dir,
+        repo=repo,
+    )
+    plugin_runtime.build()
     handlers = build_handlers(
         repo,
         factory,
@@ -197,6 +210,7 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
         library_locks=library_locks,
         inventory_store=inventory_store,
         semantic=semantic_service,
+        plugin_runtime=plugin_runtime,
     )
 
     worker = AsyncWorker(
@@ -261,6 +275,7 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
         library_locks=library_locks,
         inventory_store=inventory_store,
         semantic=semantic_service,
+        plugin_runtime=plugin_runtime,
         playback_factory=PlaybackFactory(
             plugin_manager=plugin_manager,
             plugin_configs=hot.plugins,
@@ -276,6 +291,9 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
     agent_service.bridge.watcher = watcher_service
     agent_service.bridge.cancel_running_task = runtime.cancel_task
     agent_service.bridge.poll_feed = feed_service.poll_one
+
+    # 插件的周期任务在这里才开始跑: 构建是同步的, 起 task 必须在事件循环里.
+    await plugin_runtime.start()
 
     logger.info("amane service ready")
     return AppSession(

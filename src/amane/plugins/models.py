@@ -11,7 +11,11 @@ from ..enums import SiteName
 
 SourceId = str
 
-PLUGIN_API_VERSION = "1"
+PLUGIN_API_VERSION = "2"
+
+#: 主机接受的插件 API 版本. v1 插件只声明元数据/播放能力, 在 v2 主机上照常加载;
+#: ``api_version`` 的默认值就是这个常量, 因此存量插件不必改代码即被视为 "2".
+SUPPORTED_PLUGIN_API_VERSIONS = frozenset({"1", "2"})
 _SOURCE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _SEGMENT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
@@ -51,6 +55,8 @@ class SourceCapability(StrEnum):
     ACTOR_PROFILE = "actor_profile"
     ACTOR_IMAGE = "actor_image"
     PLAYBACK = "playback"
+    #: 集成类插件: 自带 HTTP 路由、周期任务与页面, 不进刮削聚合链.
+    INTEGRATION = "integration"
 
 
 class SourceTrait(StrEnum):
@@ -87,6 +93,11 @@ class SourceDescriptor(BaseModel):
     traits: frozenset[str] = frozenset()
     """行为开关, 取值见 ``SourceTrait``; 未知取值被忽略, 允许插件先声明宿主后续新增的值."""
     rate_limit: float | None = Field(default=None, ge=0.1, le=100)
+    ui: str | None = Field(
+        default=None,
+        description="插件自带页面入口, 形如 'ui/index.html'; 只允许 ui/ 子树下的相对路径",
+    )
+    """v2: 集成类插件自带页面的入口, 由主机挂在 ``/plugin-ui/<id>/`` 下直出."""
 
     @field_validator("id")
     @classmethod
@@ -97,6 +108,25 @@ class SourceDescriptor(BaseModel):
                 "and start with a letter or digit"
             )
         return value
+
+    @field_validator("ui")
+    @classmethod
+    def _valid_ui(cls, value: str | None) -> str | None:
+        """只接受 ``ui/`` 下的相对路径.
+
+        根目录固定为插件目录下的 ``ui/`` 子树, 这样静态直出不可能摸到 ``plugin.py`` 等源码;
+        ``..`` 与绝对路径在词法阶段就拒掉, 不等到触盘.
+        """
+        if value is None:
+            return None
+        normalized = value.strip().replace("\\", "/")
+        if not normalized:
+            return None
+        if normalized.startswith("/") or ".." in normalized.split("/"):
+            raise ValueError("descriptor.ui 必须是 ui/ 下的相对路径")
+        if not normalized.startswith("ui/"):
+            raise ValueError("descriptor.ui 必须以 'ui/' 开头")
+        return normalized
 
     @field_validator("name")
     @classmethod

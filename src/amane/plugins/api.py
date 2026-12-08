@@ -7,10 +7,11 @@ does not receive the repository, task worker, or FastAPI application.
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol
 from urllib.parse import urljoin
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -22,6 +23,8 @@ from ..parsing.file_info import ContentType, Mosaic
 from .models import PluginConfig, SourceDescriptor
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
+
     from ..crawlers.http import HttpClient
     from ..crawlers.models import FetchOptions, MediaMetadata, SearchQuery
     from ..net.http import WebClient
@@ -308,17 +311,161 @@ class PlaybackProvider(ABC):
 
 
 @dataclass(frozen=True, slots=True)
+class PluginLibrary:
+    """主机侧媒体库的只读快照, 供集成插件做"标签 → 库"映射与路径回显."""
+
+    id: int
+    name: str
+    path: str
+    video_template: str
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadJob:
+    """一次已解析完毕的下发.
+
+    ``savepath`` 由插件在提交时算好 (标签映射 + ``savepath_override``), 核心不再推断路径 ——
+    qb 看到的路径与 Amane 看到的路径不一定是同一个视图, 只有插件配置知道该用哪一个.
+
+    ``torrent_path`` 是 ``data_dir`` 下的绝对路径, 由主机在执行期核对存在性; 插件只读.
+    """
+
+    library_id: int
+    savepath: str
+    title: str
+    tracker: str = ""
+    infohash: str | None = None
+    torrent_path: Path | None = None
+    magnet: str | None = None
+    category: str | None = None
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadOutcome:
+    """下载器接受任务后的回执."""
+
+    accepted: bool
+    detail: str | None = None
+    infohash: str | None = None
+
+
+class HostServices(Protocol):
+    """集成插件可用的受限主机能力.
+
+    只暴露"读媒体库 / 提交扫描 / 提交下载"三件事: 插件拿不到 Repository、Worker 或 FastAPI 应用,
+    因此无法绕过任务系统直接写库, 也无法自己派发后继任务.
+    """
+
+    async def libraries(self) -> tuple[PluginLibrary, ...]:
+        """当前全部媒体库的只读快照."""
+        ...
+
+    @property
+    def staging_dir(self) -> Path:
+        """插件写种子文件的目录.
+
+        只有这里的文件能被 ``submit_download`` 接受: 主机按目录归属核对路径, 而不是信任插件传来的
+        绝对路径. 目录由主机创建, 插件可写入, 不得在其下建子目录层级来绕过核对.
+        """
+        ...
+
+    async def submit_scan(self, library_id: int, *, scrape_pending: bool = True) -> int:
+        """提交一次 REFRESH (只扫新增文件), 返回任务 ID."""
+        ...
+
+    async def submit_download(self, job: DownloadJob) -> int:
+        """把一次下发落成 DOWNLOAD 任务, 返回任务 ID. 执行体由插件 backend 提供."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class PluginContext:
     """Core services intentionally available to an in-process plugin.
 
     ``data_dir`` is a per-plugin subdirectory of the process data dir
     (``{data_dir}/plugins/<plugin_id>``). Plugins must not write outside it.
+
+    ``host`` 是 v2 新增的受限主机能力; 元数据/播放类插件拿到的可能是 ``None``.
     """
 
     source_id: str
     http_client: HttpClient
     web_client: WebClient
     data_dir: Path
+    host: HostServices | None = None
+
+
+class PluginHttpError(Exception):
+    """插件主动返回的 4xx.
+
+    ``detail`` 会原样进入响应体并展示给终端用户, 因此只放面向用户的说明, 不得含密钥、上游 URL
+    或签名参数.
+    """
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+@dataclass(frozen=True, slots=True)
+class PluginRequest:
+    """网关递给插件的一次请求. 路径参数已按路由模板解析好, 查询串为字符串字典."""
+
+    method: str
+    subpath: str
+    query: dict[str, str] = field(default_factory=dict)
+    headers: dict[str, str] = field(default_factory=dict)
+    body: bytes = b""
+
+    def json(self) -> Any:
+        """解析 JSON 请求体; 空体或非法 JSON 抛 ``PluginHttpError(400)``."""
+        if not self.body:
+            raise PluginHttpError(400, "请求体为空")
+        try:
+            return json.loads(self.body)
+        except ValueError as exc:
+            raise PluginHttpError(400, "请求体不是合法 JSON") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class PluginResponse:
+    """插件路由的返回值. ``json`` 与 ``text`` 二选一; 都不给时按 204 处理."""
+
+    status: int = 200
+    json: Any = None
+    text: str | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class PluginRoute:
+    """一条插件路由. ``path`` 是相对 ``/api/plugin/<id>/`` 的路径, 支持单段 ``{name}`` 占位."""
+
+    method: str
+    path: str
+    handler: Callable[[PluginRequest], Awaitable[Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class PluginJob:
+    """插件的周期任务. ``run`` 必须是协程函数, 且不得在其中做阻塞 I/O."""
+
+    name: str
+    interval_s: float
+    run: Callable[[], Awaitable[None]]
+    run_immediately: bool = False
+    timeout_s: float = 120.0
+
+
+class DownloadBackend(ABC):
+    """下载器抽象. 由插件实现, 由核心 ``DOWNLOAD`` 任务调用."""
+
+    @abstractmethod
+    async def add(self, job: DownloadJob) -> DownloadOutcome:
+        """把种子交给下载器; 失败抛 ``PluginHttpError`` / ``SourceError``."""
+        ...
 
 
 class _ConfiguredPlugin(ABC):
@@ -372,4 +519,30 @@ class PlaybackPlugin(_ConfiguredPlugin):
         ...
 
 
-InstalledPlugin = FilmSourcePlugin | PlaybackPlugin
+class IntegrationPlugin(_ConfiguredPlugin):
+    """Base class implemented by third-party integration plugins (API v2).
+
+    Same drop-in layout as film/playback sources. An integration plugin does not
+    join the scrape aggregation graph: it contributes its own HTTP routes, its own
+    periodic jobs, and (optionally) a download backend. The host mounts routes under
+    ``/api/plugin/<id>/`` and serves ``descriptor.ui`` from ``/plugin-ui/<id>/``.
+
+    ``routes`` / ``jobs`` / ``download_backend`` are called once per rebuild, on the
+    event loop, before any job starts; keep them cheap and free of blocking I/O.
+    """
+
+    @abstractmethod
+    def routes(self, context: PluginContext, config: BaseModel) -> Sequence[PluginRoute]:
+        """Return this plugin's route table. Called once per rebuild."""
+        ...
+
+    def jobs(self, context: PluginContext, config: BaseModel) -> Sequence[PluginJob]:
+        """Return periodic jobs. Empty means none."""
+        return ()
+
+    def download_backend(self, context: PluginContext, config: BaseModel) -> DownloadBackend | None:
+        """Return the downloader this plugin drives, or ``None``."""
+        return None
+
+
+InstalledPlugin = FilmSourcePlugin | PlaybackPlugin | IntegrationPlugin

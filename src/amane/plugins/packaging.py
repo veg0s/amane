@@ -12,8 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
-from .api import FilmSourcePlugin, InstalledPlugin, PlaybackPlugin
-from .models import PLUGIN_API_VERSION, SourceCapability, SourceDescriptor, validate_external_source_id
+from .api import FilmSourcePlugin, InstalledPlugin, IntegrationPlugin, PlaybackPlugin
+from .models import (
+    SUPPORTED_PLUGIN_API_VERSIONS,
+    SourceCapability,
+    SourceDescriptor,
+    validate_external_source_id,
+)
 
 PLUGIN_ENTRY = "plugin.py"
 PLUGIN_CLASS_NAME = "Plugin"
@@ -81,9 +86,10 @@ def load_plugin(module_id: str, directory: Path) -> LoadedPlugin:
     module = load_plugin_module(module_id, directory)
     plugin = _instantiate_plugin(module.__dict__.get(PLUGIN_CLASS_NAME))
     descriptor = plugin.descriptor()
-    if descriptor.api_version != PLUGIN_API_VERSION:
-        raise ValueError(f"unsupported plugin API version {descriptor.api_version!r}; expected {PLUGIN_API_VERSION!r}")
-    _require_matching_capabilities(plugin, descriptor)
+    if descriptor.api_version not in SUPPORTED_PLUGIN_API_VERSIONS:
+        supported = ", ".join(sorted(SUPPORTED_PLUGIN_API_VERSIONS))
+        raise ValueError(f"unsupported plugin API version {descriptor.api_version!r}; supported: {supported}")
+    _require_matching_capabilities(plugin, descriptor, directory)
     validate_external_source_id(descriptor.id)
     return LoadedPlugin(plugin=plugin, descriptor=descriptor)
 
@@ -183,33 +189,56 @@ def uninstall_plugin_tree(data_dir: Path, plugin_id: str) -> None:
 
 
 def _instantiate_plugin(candidate: object) -> InstalledPlugin:
-    if not isinstance(candidate, type) or not (
-        issubclass(candidate, FilmSourcePlugin) or issubclass(candidate, PlaybackPlugin)
-    ):
+    bases = (FilmSourcePlugin, PlaybackPlugin, IntegrationPlugin)
+    if not isinstance(candidate, type) or not issubclass(candidate, bases):
         raise TypeError(
-            f"{PLUGIN_ENTRY} must define a FilmSourcePlugin or PlaybackPlugin subclass named {PLUGIN_CLASS_NAME}"
+            f"{PLUGIN_ENTRY} must define a FilmSourcePlugin, PlaybackPlugin or "
+            f"IntegrationPlugin subclass named {PLUGIN_CLASS_NAME}"
         )
     plugin = candidate()
-    if not isinstance(plugin, FilmSourcePlugin | PlaybackPlugin):
-        raise TypeError(f"{PLUGIN_CLASS_NAME} must be a FilmSourcePlugin or PlaybackPlugin")
+    if not isinstance(plugin, bases):
+        raise TypeError(f"{PLUGIN_CLASS_NAME} must be a FilmSourcePlugin, PlaybackPlugin or IntegrationPlugin")
     return plugin
 
 
-def _require_matching_capabilities(plugin: InstalledPlugin, descriptor: SourceDescriptor) -> None:
+def _require_matching_capabilities(plugin: InstalledPlugin, descriptor: SourceDescriptor, directory: Path) -> None:
+    """能力声明与插件基类必须一一对应.
+
+    双向校验的意义: ``SourceDescriptor.capabilities`` 的默认值是 ``{film_metadata}``, 集成插件若忘了
+    声明 ``integration`` 就会被当成影片来源塞进 ``CrawlerFactory``, 并污染 ``content_routes`` 校验;
+    反过来, 影片来源若声明了 ``integration`` 也得报错, 而不是静默多挂一套路由.
+    """
     has_film = descriptor.supports(SourceCapability.FILM_METADATA)
     has_playback = descriptor.supports(SourceCapability.PLAYBACK)
+    has_integration = descriptor.supports(SourceCapability.INTEGRATION)
     is_film = isinstance(plugin, FilmSourcePlugin)
     is_playback = isinstance(plugin, PlaybackPlugin)
-    if not has_film and not has_playback:
-        raise ValueError("descriptor must advertise film_metadata or playback")
+    is_integration = isinstance(plugin, IntegrationPlugin)
+    if not has_film and not has_playback and not has_integration:
+        raise ValueError("descriptor must advertise film_metadata, playback or integration")
     if has_film and not is_film:
         raise ValueError("descriptor advertises film_metadata but Plugin is not a FilmSourcePlugin")
     if has_playback and not is_playback:
         raise ValueError("descriptor advertises playback but Plugin is not a PlaybackPlugin")
+    if has_integration and not is_integration:
+        raise ValueError("descriptor advertises integration but Plugin is not an IntegrationPlugin")
     if is_film and not has_film:
         raise ValueError("FilmSourcePlugin must advertise the film_metadata capability")
     if is_playback and not has_playback:
         raise ValueError("PlaybackPlugin must advertise the playback capability")
+    if is_integration and not has_integration:
+        raise ValueError("IntegrationPlugin must advertise the integration capability")
+    if descriptor.ui is not None and not is_integration:
+        raise ValueError("descriptor.ui is only supported for IntegrationPlugin")
+    if is_integration and descriptor.ui is not None and not _ui_entry_exists(directory, descriptor.ui):
+        raise ValueError(f"descriptor.ui {descriptor.ui!r} 在插件目录下不存在")
+
+
+def _ui_entry_exists(directory: Path, ui: str) -> bool:
+    """页面入口必须落在 ``ui/`` 子树内且真实存在 —— 静态直出的根目录就是这个子树."""
+    root = (directory / "ui").resolve()
+    target = (directory / ui).resolve()
+    return target.is_relative_to(root) and target.is_file()
 
 
 def _plugin_dir_from_extract(root: Path) -> Path:
