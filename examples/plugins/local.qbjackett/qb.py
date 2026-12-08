@@ -69,6 +69,8 @@ class QbClient:
         self._paused = config.paused
         self._web = web
         self._sid: str | None = None
+        # 5.x 在非默认端口上把会话 cookie 命名为 ``QBT_SID_<port>``, 4.x 恒为 ``SID``.
+        self._sid_name = "SID"
         self._use_proxy = use_proxy_for(self._base) if self._base else False
         # 测试连接只发一次: 默认重试 3 次会让「点了测试没反应」变成 8 秒的等待.
         self._max_attempts = max_attempts
@@ -89,7 +91,7 @@ class QbClient:
         headers: dict[str, str] | None = None,
         **kwargs: Any,
     ) -> Any:
-        cookies = {"SID": self._sid} if self._sid else None
+        cookies = {self._sid_name: self._sid} if self._sid else None
         if not self._base:
             raise PluginHttpError(400, "下载器地址未配置")
         try:
@@ -129,10 +131,22 @@ class QbClient:
             data={"username": self._username, "password": self._password},
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        text = (response.text or "").strip()
-        if text != "Ok.":
+        session = _session_from(response.headers.get("set-cookie") or "")
+        if session is not None:
+            self._sid_name, self._sid = session
+            return
+        # 没有新的 Set-Cookie 不等于登录失败: 宿主 WebClient 底层是 curl_cffi 的 AsyncSession,
+        # cookie 仓在进程内共享 —— 同一 host 先前登录过时, 这一次请求已带着有效会话,
+        # qb 会直接返回 204 而不重发 cookie. 用一次只读调用确认, 否则会把"已认证"误判成密码错.
+        try:
+            probe = await self._request("GET", "/api/v2/app/version")
+            authenticated = probe.status_code < 300
+        except PluginHttpError:
+            authenticated = False
+        if not authenticated:
             raise PluginHttpError(401, "qb 用户名或密码错误")
-        self._sid = _sid_from(response.headers.get("set-cookie") or "")
+        self._sid = None
+        self._sid_name = "SID"
 
     async def _authed(self, method: str, path: str, **kwargs: Any) -> Any:
         # 先判地址: 没地址时"缺凭据"是误导, 真正的原因是还没配置下载器.
@@ -205,7 +219,7 @@ class QbClient:
         category: str | None = None,
         tags: tuple[str, ...] = (),
     ) -> str:
-        """返回 qb 的应答文本; 成功为 ``Ok.``, 其余情况按失败抛出."""
+        """下发种子或磁力; 成功返回 qb 的应答 (4.x ``Ok.``, 5.x JSON), 失败抛 ``PluginHttpError``."""
         fields: dict[str, str] = {
             "savepath": savepath,
             "autoTMM": "false",
@@ -236,14 +250,39 @@ class QbClient:
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
 
-        text = (response.text or "").strip()
-        if text == "Ok.":
+        return _add_result(response)
+
+
+def _add_result(response: Any) -> str:
+    """解析 ``torrents/add`` 的应答.
+
+    4.x 回纯文本 ``Ok.``; 5.x 回 JSON ``{"added_torrent_ids": [...], "success_count": 1}``.
+    两种都要认, 否则 5.x 会把"添加成功"当成拒绝.
+    """
+    text = (response.text or "").strip()
+    if text == "Ok.":
+        return text
+    if not text:
+        # 少数版本成功时不带正文; 走到这里说明状态码是 2xx (非 2xx 已被 _request 拦下).
+        return ""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        added = payload.get("added_torrent_ids") or []
+        if added or int(payload.get("success_count") or 0) > 0:
             return text
-        detail = text[:120] or f"HTTP {response.status_code}"
+        detail = json.dumps(payload, ensure_ascii=False)[:160]
         raise PluginHttpError(502, f"qb 拒绝添加任务: {detail}")
+    raise PluginHttpError(502, f"qb 拒绝添加任务: {text[:120]}")
 
 
-def _sid_from(raw: str) -> str | None:
+def _session_from(raw: str) -> tuple[str, str] | None:
+    """从 ``set-cookie`` 里取会话: 5.x 是 ``QBT_SID_<port>``, 4.x 是 ``SID``.
+
+    返回 ``(cookie 名, 值)``; 没有会话 cookie 说明登录没成功.
+    """
     if not raw:
         return None
     jar = SimpleCookie()
@@ -251,8 +290,10 @@ def _sid_from(raw: str) -> str | None:
         jar.load(raw)
     except Exception:
         return None
-    morsel = jar.get("SID")
-    return morsel.value if morsel is not None else None
+    for name, morsel in jar.items():
+        if name == "SID" or name.startswith("QBT_SID"):
+            return name, morsel.value
+    return None
 
 
 def _reason_text(exc: SourceError) -> str:

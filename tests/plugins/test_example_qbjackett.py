@@ -127,6 +127,85 @@ def test_login_extracts_sid(qbj: ModuleType) -> None:
 
     asyncio.run(client.login())
     assert client._sid == "abc123"
+    assert client._sid_name == "SID"
+
+
+def test_login_accepts_qb5_session_cookie(qbj: ModuleType) -> None:
+    """qb 5.x: 登录成功是 204 + 空 body, 会话 cookie 名为 ``QBT_SID_<端口>``.
+
+    按 4.x 的 ``200 "Ok."`` 判定会误报"用户名或密码错误" —— 容器里默认端口映射就会踩到.
+    """
+    web = FakeWeb(
+        {
+            ("POST", "/api/v2/auth/login"): FakeResponse(
+                status=204, text="", headers={"set-cookie": "QBT_SID_8181=xyz789; HttpOnly; path=/"}
+            )
+        }
+    )
+    config = qbj.config_model.QbConfig(url="http://127.0.0.1:8181", username="u", password="p")
+    client = qbj.qb.QbClient(config, web)
+
+    asyncio.run(client.login())
+    assert client._sid == "xyz789"
+    assert client._sid_name == "QBT_SID_8181"
+
+    async def run() -> None:
+        await client._authed("GET", "/api/v2/app/version")
+
+    web.responses[("GET", "/api/v2/app/version")] = FakeResponse(text="v5.1.0")
+    asyncio.run(run())
+    # 后续请求必须带上面那个 cookie 名, 否则 qb 不认
+    assert web.calls[-1][2]["cookies"] == {"QBT_SID_8181": "xyz789"}
+
+
+def test_login_tolerates_missing_set_cookie(qbj: ModuleType) -> None:
+    """宿主 WebClient 的 cookie 仓在进程内共享: 已登录过时 qb 回 204 且不再重发 cookie.
+
+    这种情况要按"已认证"处理, 否则同一进程里第二个 QbClient(下载 backend / 轮询 job)
+    会被误判成密码错误 —— 容器端到端就是卡在这里.
+    """
+    web = FakeWeb(
+        {
+            ("POST", "/api/v2/auth/login"): FakeResponse(status=204, text=""),
+            ("GET", "/api/v2/app/version"): FakeResponse(text="v5.3.1"),
+        }
+    )
+    config = qbj.config_model.QbConfig(url="http://127.0.0.1:8181", username="admin", password="pw")
+    client = qbj.qb.QbClient(config, web)
+
+    asyncio.run(client.login())
+    # 没有显式会话, 依赖共享 cookie 仓
+    assert client._sid is None
+
+
+def test_add_torrent_accepts_qb5_json_response(qbj: ModuleType) -> None:
+    """5.x 的 add 回 JSON 而不是 ``Ok.``, 只认文本会把成功当拒绝."""
+    body = '{"added_torrent_ids":["abc"],"failure_count":0,"pending_count":0,"success_count":1}'
+    web = FakeWeb({("POST", "/api/v2/torrents/add"): FakeResponse(text=body)})
+    config = qbj.config_model.QbConfig(url="http://127.0.0.1:8181", username="u", password="p")
+    client = qbj.qb.QbClient(config, web)
+
+    async def run() -> str:
+        client._sid = "x"
+        return await client.add_torrent(
+            torrent=b"d4:infoe", magnet=None, filename="a.torrent", savepath="/downloads", tags=("amane",)
+        )
+
+    assert "success_count" in asyncio.run(run())
+
+
+def test_add_torrent_reports_qb5_json_failure(qbj: ModuleType) -> None:
+    body = '{"added_torrent_ids":[],"failure_count":1,"pending_count":0,"success_count":0}'
+    web = FakeWeb({("POST", "/api/v2/torrents/add"): FakeResponse(text=body)})
+    config = qbj.config_model.QbConfig(url="http://127.0.0.1:8181", username="u", password="p")
+    client = qbj.qb.QbClient(config, web)
+
+    async def run() -> None:
+        client._sid = "x"
+        await client.add_torrent(torrent=b"d4:infoe", magnet=None, filename="a.torrent", savepath="/downloads")
+
+    with pytest.raises(PluginHttpError, match="拒绝添加任务"):
+        asyncio.run(run())
 
 
 def test_login_rejects_bad_credentials(qbj: ModuleType) -> None:
