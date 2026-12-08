@@ -19,6 +19,9 @@
 
 ---
 
+> **本仓库的 [`ee` 分支](https://github.com/veg0s/amane/tree/ee)** 在上游 0.33.0 之上增加了插件 API v2 与
+> qbittorrent / Jackett 集成插件, 功能与开发要点见 [README.ee.md](README.ee.md). 上游 `main` 不做改动.
+
 Amane 是一个影片**元数据服务**, 核心是数据库中以番号为单位的影片条目. 番号可以手工输入、按模板批量生成、从 RSS 订阅中发现, 也可以由智能体或媒体库扫描提交.
 
 Amane 不是 Emby / Jellyfin 的替代品, 而是它们的元数据补充: 媒体服务器负责媒体文件的管理、播放与串流, Amane 提供多源元数据, 并以 NFO 与图片的形式写到视频旁.
