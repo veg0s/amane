@@ -540,3 +540,76 @@ def test_routes_search_persists_and_latest_reads_back(qbj: ModuleType, tmp_path:
     latest = asyncio.run(rebuilt.search_latest())
     assert latest["query"] == "ABP-123"
     assert [item["title"] for item in latest["items"]] == ["ABP-123 测试标题"]
+
+
+# --- 下发: 链接失败时回退 magneturl ---
+
+
+def test_download_falls_back_to_magnet_when_link_fails(qbj: ModuleType, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class Lib:
+        id = 1
+        path = "/media/lib"
+
+    class Host:
+        def __init__(self) -> None:
+            self.job = None
+
+        async def libraries(self) -> list[Lib]:
+            return [Lib()]
+
+        async def submit_download(self, job: Any) -> int:
+            self.job = job
+            return 42
+
+    host = Host()
+    config = qbj.config_model.Config.model_validate({})
+    # link 取回 200 但空内容; 结果里带 magneturl 时应回退, 不能直接 502
+    web = FakeWeb({("GET", "/dl/x"): FakeResponse(status=200, content=b"")})
+    routes = qbj.routes.Routes(
+        context=SimpleNamespace(host=host),  # type: ignore[arg-type]
+        config=config,
+        web_client=web,
+        staging_dir=tmp_path / "staging",
+        data_dir=tmp_path,
+    )
+    magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x"
+    result = qbj.jackett.JackettResult(key="k1", title="t", link="http://jackett.local/dl/x", magnet=magnet)
+    asyncio.run(routes._cache.put("q", "all", [result]))
+
+    out = asyncio.run(routes.download({"key": "k1", "library_id": 1}))
+    assert out["task_id"] == 42
+    assert host.job is not None
+    assert host.job.magnet == magnet
+    assert host.job.infohash == "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_download_reports_fetch_error_when_no_magnet_fallback(qbj: ModuleType, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class Lib:
+        id = 1
+        path = "/media/lib"
+
+    class Host:
+        async def libraries(self) -> list[Lib]:
+            return [Lib()]
+
+        async def submit_download(self, job: Any) -> int:  # pragma: no cover - 不应走到这里
+            raise AssertionError("不应提交")
+
+    config = qbj.config_model.Config.model_validate({})
+    web = FakeWeb({("GET", "/dl/x"): FakeResponse(status=200, content=b"")})
+    routes = qbj.routes.Routes(
+        context=SimpleNamespace(host=Host()),  # type: ignore[arg-type]
+        config=config,
+        web_client=web,
+        staging_dir=tmp_path / "staging",
+        data_dir=tmp_path,
+    )
+    result = qbj.jackett.JackettResult(key="k1", title="t", link="http://jackett.local/dl/x")
+    asyncio.run(routes._cache.put("q", "all", [result]))
+
+    with pytest.raises(PluginHttpError, match="取回种子失败"):
+        asyncio.run(routes.download({"key": "k1", "library_id": 1}))

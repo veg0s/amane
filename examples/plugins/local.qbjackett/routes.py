@@ -301,16 +301,27 @@ class Routes:
         infohash = result.infohash
         magnet = None
         if result.link:
+            content: bytes | None = None
+            link_error: str | None = None
             try:
                 content, magnet = await _fetch_torrent_or_magnet(self._web, result.link)
             except SourceError as exc:
-                raise PluginHttpError(502, f"取回种子失败: {_reason(exc)}") from exc
+                link_error = _reason(exc)
+            except PluginHttpError as exc:
+                link_error = exc.detail
             if content is not None:
                 torrent_path = await asyncio.to_thread(staging.write_torrent, self._staging_dir, content)
                 infohash = infohash or staging.infohash(content)
                 await asyncio.to_thread(staging.cleanup, self._staging_dir)
+            elif magnet is not None:
+                infohash = infohash or staging.infohash_from_magnet(magnet)
+            elif result.magnet:
+                # 链接取不回来但 Torznab 自带 magneturl: 回退到磁力, 别让一个坏链接挡住下发.
+                logger.warning("torrent link failed (%s), falling back to magneturl", link_error)
+                magnet = result.magnet
+                infohash = infohash or staging.infohash_from_magnet(magnet)
             else:
-                infohash = infohash or (staging.infohash_from_magnet(magnet) if magnet else None)
+                raise PluginHttpError(502, f"取回种子失败: {link_error or '上游未返回种子'}") from None
         elif result.magnet:
             magnet = result.magnet
             infohash = infohash or staging.infohash_from_magnet(magnet)
