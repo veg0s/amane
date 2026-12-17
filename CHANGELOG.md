@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.33.5
+
+### 🐛 修复
+
+- **种子下发失败 (curl: (1) Unsupported URL scheme)**: Jackett 的 `/dl/<indexer>/` 很多情况下是 302 跳到一个 `magnet:` 链接
+  (索引器只给磁力), 而 libcurl 不会跟随非 http(s) 重定向, 自动跟跳直接报错. 改为手动跟跳: 遇到 `magnet:` 就按磁力下发,
+  遇到 http(s) 继续取 `.torrent` 字节; 并从磁力 (40 位 hex / 32 位 base32 btih) 解析 infohash
+
 ## v0.33.4
 
 ### 🐛 修复

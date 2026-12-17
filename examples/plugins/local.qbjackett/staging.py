@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import re
 import uuid
 from pathlib import Path
 
@@ -87,3 +89,24 @@ def infohash(payload: bytes) -> str | None:
     except ValueError, IndexError:
         return None
     return None
+
+
+_BTIH = re.compile(r"urn:btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})")
+
+
+def infohash_from_magnet(magnet: str) -> str | None:
+    """从磁力链接里取 infohash (统一成 40 位小写十六进制).
+
+    磁力里的 btih 可能是 40 位十六进制, 也可能是 32 位 base32. 取不到返回 ``None``:
+    和 :func:`infohash` 一样只是补充信息, 不阻断下发 (qb 自己认得磁力).
+    """
+    match = _BTIH.search(magnet)
+    if match is None:
+        return None
+    raw = match.group(1)
+    if len(raw) == 40:
+        return raw.lower()
+    try:
+        return base64.b32decode(raw.upper()).hex()
+    except ValueError:
+        return None

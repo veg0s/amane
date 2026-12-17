@@ -12,12 +12,14 @@ import logging
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin
 
 from amane.plugin import DownloadJob, PluginHttpError, SourceError
 
 from . import staging
 from .config_model import Config, JackettConfig, Mapping, QbConfig
 from .jackett import JackettClient, JackettResult
+from .netutil import use_proxy_for
 from .qb import QbClient
 
 if TYPE_CHECKING:
@@ -161,14 +163,18 @@ class Routes:
         magnet = None
         if result.link:
             try:
-                content = await self._web.get_bytes(result.link)
+                content, magnet = await _fetch_torrent_or_magnet(self._web, result.link)
             except SourceError as exc:
                 raise PluginHttpError(502, f"取回种子失败: {_reason(exc)}") from exc
-            torrent_path = await asyncio.to_thread(staging.write_torrent, self._staging_dir, content)
-            infohash = infohash or staging.infohash(content)
-            await asyncio.to_thread(staging.cleanup, self._staging_dir)
+            if content is not None:
+                torrent_path = await asyncio.to_thread(staging.write_torrent, self._staging_dir, content)
+                infohash = infohash or staging.infohash(content)
+                await asyncio.to_thread(staging.cleanup, self._staging_dir)
+            else:
+                infohash = infohash or (staging.infohash_from_magnet(magnet) if magnet else None)
         elif result.magnet:
             magnet = result.magnet
+            infohash = infohash or staging.infohash_from_magnet(magnet)
         else:
             raise PluginHttpError(502, "该结果既没有种子下载地址也没有磁力链接")
 
@@ -203,6 +209,47 @@ class Routes:
             "jackett": {"configured": self._config.jackett.enabled},
             "poll_interval_s": self._config.qb.poll_interval_s,
         }
+
+
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_MAX_LINK_REDIRECTS = 5
+
+
+async def _fetch_torrent_or_magnet(web: WebClient, link: str) -> tuple[bytes | None, str | None]:
+    """取回种子字节或磁力链接, 二者必有其一.
+
+    Jackett 的 ``/dl/<indexer>/`` 有两种去向: 直接回 ``.torrent`` 字节, 或 **302 到 ``magnet:``**
+    (很多索引器只给磁力). 开着自动跟随的话 curl 会报
+    ``The redirect target URL could not be parsed: Unsupported URL scheme`` —— libcurl 不会跟随
+    非 http(s) 的重定向. 所以这里手动跟跳, 碰到 ``magnet:`` 就当结果返回.
+
+    禁用自动跟随后, 302+Location 由宿主 ``WebClient`` 视为正常响应返回 (不抛), 状态码与 Location 自行判定.
+    """
+    current = link
+    for _ in range(_MAX_LINK_REDIRECTS + 1):
+        response = await web.request(
+            "GET",
+            current,
+            headers={"Accept": "application/x-bittorrent, */*;q=0.5"},
+            use_proxy=use_proxy_for(current),
+            timeout=30.0,
+            max_attempts=2,
+            allow_redirects=False,
+        )
+        location = (response.headers.get("Location") or "").strip()
+        if response.status_code in _REDIRECT_STATUSES and location:
+            target = urljoin(current, location)
+            if target.lower().startswith("magnet:"):
+                return None, target
+            if target.lower().startswith(("http://", "https://")):
+                current = target
+                continue
+            raise PluginHttpError(502, "取回种子失败: 重定向到了不支持的地址")
+        content = response.content
+        if not content:
+            raise PluginHttpError(502, "取回种子失败: 上游返回了空内容")
+        return content, None
+    raise PluginHttpError(502, "取回种子失败: 重定向次数过多")
 
 
 def _reason(exc: SourceError) -> str:

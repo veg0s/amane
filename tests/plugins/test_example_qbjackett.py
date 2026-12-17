@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import importlib.util
 import sys
@@ -80,6 +81,14 @@ def test_infohash_is_sha1_of_raw_info_dict(qbj: ModuleType) -> None:
 
 def test_infohash_returns_none_on_garbage(qbj: ModuleType) -> None:
     assert qbj.staging.infohash(b"not a torrent") is None
+
+
+def test_infohash_from_magnet(qbj: ModuleType) -> None:
+    hex_hash = "0123456789abcdef0123456789abcdef01234567"
+    assert qbj.staging.infohash_from_magnet(f"magnet:?xt=urn:btih:{hex_hash}&dn=x") == hex_hash
+    b32 = base64.b32encode(bytes.fromhex(hex_hash)).decode()
+    assert qbj.staging.infohash_from_magnet(f"magnet:?xt=urn:btih:{b32}") == hex_hash
+    assert qbj.staging.infohash_from_magnet("magnet:?xt=urn:btih:zzz") is None
 
 
 # --- qb 客户端 ---
@@ -298,6 +307,35 @@ def test_jackett_search_parses_torznab(qbj: ModuleType) -> None:
     assert "link" not in public and "magnet" not in public
     assert "SECRET" not in str(public)
     assert public["has_torrent"] is True
+
+
+def test_fetch_link_returns_torrent_bytes(qbj: ModuleType) -> None:
+    torrent = b"d4:infoe"
+    web = FakeWeb({("GET", "/dl/1337x/"): FakeResponse(content=torrent)})
+    content, magnet = asyncio.run(qbj.routes._fetch_torrent_or_magnet(web, "http://jackett.local:9117/dl/1337x/?a=1"))
+    assert content == torrent and magnet is None
+    # 手动跟跳: 不能开自动跟随, 否则 302 到 magnet: 时 curl 直接报 Unsupported URL scheme
+    assert web.calls[0][2]["allow_redirects"] is False
+
+
+def test_fetch_link_treats_magnet_redirect_as_result(qbj: ModuleType) -> None:
+    magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x"
+    web = FakeWeb({("GET", "/dl/1337x/"): FakeResponse(status=302, headers={"Location": magnet})})
+    content, got = asyncio.run(qbj.routes._fetch_torrent_or_magnet(web, "http://jackett.local:9117/dl/1337x/?a=1"))
+    assert content is None and got == magnet
+
+
+def test_fetch_link_follows_http_redirects(qbj: ModuleType) -> None:
+    torrent = b"d4:infoe"
+    web = FakeWeb(
+        {
+            ("GET", "/dl/1337x/"): FakeResponse(status=302, headers={"Location": "http://cdn.local/t.torrent"}),
+            ("GET", "/t.torrent"): FakeResponse(content=torrent),
+        }
+    )
+    content, magnet = asyncio.run(qbj.routes._fetch_torrent_or_magnet(web, "http://jackett.local:9117/dl/1337x/?a=1"))
+    assert content == torrent and magnet is None
+    assert len(web.calls) == 2
 
 
 def test_jackett_search_rejects_empty_query(qbj: ModuleType) -> None:
