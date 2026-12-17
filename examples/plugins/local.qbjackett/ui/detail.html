@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>搜索结果详情</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body data-theme="">
+  <header class="bar">
+    <strong>搜索结果详情</strong>
+    <span class="note">由插件 local.qbjackett 提供</span>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <a class="btn" href="./index.html#search">返回搜索</a>
+    </div>
+    <div class="empty" id="detail-empty" hidden></div>
+    <table id="detail-table" hidden>
+      <tbody id="detail-rows"></tbody>
+    </table>
+  </main>
+
+  <script type="module" src="./detail.js"></script>
+</body>
+</html>

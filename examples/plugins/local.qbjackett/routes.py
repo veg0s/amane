@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -29,35 +31,167 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: 搜索结果缓存: 下发时按 key 取回真实链接. 10 分钟足够用户看完列表, 也避免无限增长.
-_CACHE_TTL_S = 600
-_CACHE_MAX = 500
+#: 最近一次搜索的快照: 下发时按 key 取回真实链接, 回到搜索页/重启后默认回显上次结果.
+#: TTL 给到 7 天: 缓存落盘后用户明天点"下发"不该报过期; 链接本身 (/dl?path=磁力/种子) 也不带时效.
+_CACHE_TTL_S = 7 * 24 * 3600
+#: 落盘的上限 (1 MiB). 超了从列表尾部丢条目, 保证文件不会无限长.
+_CACHE_MAX_BYTES = 1024 * 1024
+#: 存在插件 data_dir 下; 含 link / magnet (带 apikey), 只留在服务端, 不出网关.
+_CACHE_FILE = "search-cache.json"
 
 
 @dataclass
-class SearchCache:
-    entries: dict[str, tuple[float, JackettResult]] = field(default_factory=dict)
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+class SearchSnapshot:
+    """最近一次搜索: 查询词 + 结果列表. ``saved_at`` 用墙上时钟, 重启后还能算 TTL."""
 
-    async def put(self, results: list[JackettResult]) -> None:
-        async with self.lock:
-            now = time.monotonic()
-            self.entries = {key: value for key, value in self.entries.items() if now - value[0] < _CACHE_TTL_S}
-            for result in results:
-                self.entries[result.key] = (now, result)
-            if len(self.entries) > _CACHE_MAX:
-                ordered = sorted(self.entries.items(), key=lambda item: item[1][0], reverse=True)
-                self.entries = dict(ordered[:_CACHE_MAX])
+    query: str = ""
+    indexer: str = "all"
+    saved_at: float = 0.0
+    results: list[JackettResult] = field(default_factory=list)
+
+
+def _result_to_dict(result: JackettResult) -> dict[str, Any]:
+    return {
+        "key": result.key,
+        "title": result.title,
+        "size": result.size,
+        "seeders": result.seeders,
+        "peers": result.peers,
+        "published": result.published,
+        "indexer": result.indexer,
+        "category": result.category,
+        "link": result.link,
+        "magnet": result.magnet,
+        "infohash": result.infohash,
+    }
+
+
+def _opt_int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _result_from_dict(data: dict[str, Any]) -> JackettResult | None:
+    key = str(data.get("key") or "").strip()
+    title = str(data.get("title") or "").strip()
+    link = str(data.get("link") or "")
+    magnet = data.get("magnet") or None
+    infohash = data.get("infohash") or None
+    if not key or not title or not (link or magnet or infohash):
+        return None
+    return JackettResult(
+        key=key,
+        title=title,
+        size=_opt_int(data.get("size")),
+        seeders=_opt_int(data.get("seeders")),
+        peers=_opt_int(data.get("peers")),
+        published=str(data.get("published")) if data.get("published") else None,
+        indexer=str(data.get("indexer")) if data.get("indexer") else None,
+        category=str(data.get("category")) if data.get("category") else None,
+        link=link,
+        magnet=str(magnet) if magnet else None,
+        infohash=str(infohash) if infohash else None,
+    )
+
+
+class SearchCache:
+    """最近一次搜索快照, 落盘到 ``data_dir/search-cache.json`` (上限 1 MiB).
+
+    持久化是为了两件事: 切回搜索页默认显示上次结果; 重启后点"下发"还能按 key 取回真实链接.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        self._path = path
+        self._lock = asyncio.Lock()
+        self._snapshot = SearchSnapshot()
+        if path is not None:
+            self._load()
+
+    def _encode(self, snapshot: SearchSnapshot) -> bytes | None:
+        payload = {
+            "version": 1,
+            "query": snapshot.query,
+            "indexer": snapshot.indexer,
+            "saved_at": snapshot.saved_at,
+            "results": [_result_to_dict(result) for result in snapshot.results],
+        }
+        blob = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        return blob if len(blob) <= _CACHE_MAX_BYTES else None
+
+    def _load(self) -> None:
+        path = self._path
+        if path is None or not path.is_file():
+            return
+        try:
+            raw = path.read_bytes()
+            if len(raw) > _CACHE_MAX_BYTES:
+                return
+            data = json.loads(raw.decode("utf-8"))
+        except OSError, ValueError:
+            return
+        if not isinstance(data, dict):
+            return
+        results: list[JackettResult] = []
+        for item in data.get("results") or []:
+            parsed = _result_from_dict(item) if isinstance(item, dict) else None
+            if parsed is not None:
+                results.append(parsed)
+        saved_at = data.get("saved_at")
+        self._snapshot = SearchSnapshot(
+            query=str(data.get("query") or ""),
+            indexer=str(data.get("indexer") or "all"),
+            saved_at=float(saved_at) if isinstance(saved_at, int | float) else 0.0,
+            results=results,
+        )
+
+    def _save(self) -> None:
+        path = self._path
+        if path is None:
+            return
+        blob = self._encode(self._snapshot)
+        if blob is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f".{path.name}.tmp")
+            tmp.write_bytes(blob)
+            with contextlib.suppress(OSError):
+                tmp.chmod(0o600)
+            tmp.replace(path)
+        except OSError:
+            logger.warning("search cache write failed", exc_info=True)
+
+    async def put(self, query: str, indexer: str, results: list[JackettResult]) -> None:
+        async with self._lock:
+            saved_at = time.time()
+            kept = list(results)
+            snapshot = SearchSnapshot(query=query, indexer=indexer, saved_at=saved_at, results=kept)
+            # 1 MiB 预算: 超了从列表尾部丢, 直到放得下. 100 条正常结果 ~ 100KB, 远不到上限.
+            while self._encode(snapshot) is None and kept:
+                kept.pop()
+                snapshot = SearchSnapshot(query=query, indexer=indexer, saved_at=saved_at, results=kept)
+            self._snapshot = snapshot
+            self._save()
 
     async def get(self, key: str) -> JackettResult | None:
-        async with self.lock:
-            found = self.entries.get(key)
-            if found is None:
-                return None
-            if time.monotonic() - found[0] > _CACHE_TTL_S:
-                self.entries.pop(key, None)
-                return None
-            return found[1]
+        snapshot = self._snapshot
+        if not snapshot.results or time.time() - snapshot.saved_at > _CACHE_TTL_S:
+            return None
+        for result in snapshot.results:
+            if result.key == key:
+                return result
+        return None
+
+    def latest(self) -> dict[str, Any]:
+        """回显用: 只暴露 public() 字段, 不含 link / magnet / apikey."""
+        snapshot = self._snapshot
+        items = [result.public() for result in snapshot.results if result.public()["key"]]
+        return {
+            "query": snapshot.query,
+            "indexer": snapshot.indexer,
+            "saved_at": snapshot.saved_at or None,
+            "count": len(items),
+            "items": items,
+        }
 
 
 def _qb_config(payload: dict[str, Any], fallback: QbConfig) -> QbConfig:
@@ -87,12 +221,13 @@ class Routes:
         config: Config,
         web_client: WebClient,
         staging_dir: Path,
+        data_dir: Path | None = None,
     ) -> None:
         self._context = context
         self._config = config
         self._web = web_client
         self._staging_dir = staging_dir
-        self._cache = SearchCache()
+        self._cache = SearchCache(data_dir / _CACHE_FILE if data_dir is not None else None)
 
     # --- 测试连接 ---
 
@@ -127,8 +262,12 @@ class Routes:
         # 聚合搜索本身就要几十秒: 不重试, 一次没成由用户重按; 重试只会把网关预算耗光.
         client = JackettClient(base_url=config.url or "", api_key=config.api_key or "", web=self._web, max_attempts=1)
         results = await client.search(query, indexer=indexer, limit=limit_value)
-        await self._cache.put(results)
-        return {"items": [result.public() for result in results], "count": len(results)}
+        await self._cache.put(query=query, indexer=indexer, results=results)
+        return {"items": [result.public() for result in results], "count": len(results), "query": query}
+
+    async def search_latest(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """切回搜索页时默认显示最近一次搜索结果."""
+        return self._cache.latest()
 
     # --- 下发 ---
 

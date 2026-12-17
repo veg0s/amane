@@ -371,7 +371,16 @@ function renderResults() {
     button.addEventListener("click", () => dispatch(item, button));
     actionCell.appendChild(button);
 
-    tr.append(titleCell, sizeCell, peersCell, indexerCell, actionCell);
+    const viewCell = document.createElement("td");
+    const detailLink = document.createElement("a");
+    detailLink.className = "btn tiny";
+    detailLink.textContent = "查看详情";
+    detailLink.href = `./detail.html?key=${encodeURIComponent(item.key)}`;
+    detailLink.target = "_blank";
+    detailLink.rel = "noopener";
+    viewCell.appendChild(detailLink);
+
+    tr.append(titleCell, sizeCell, peersCell, indexerCell, actionCell, viewCell);
     tbody.appendChild(tr);
   }
 }
@@ -402,6 +411,19 @@ async function dispatch(item, button) {
     toast(error.message, "err");
     button.textContent = "下发";
     busy(button, false);
+  }
+}
+
+async function loadLatest() {
+  // 切回搜索页 (或刷新/重启) 时默认显示最近一次搜索结果; 没有就保持空态.
+  try {
+    const data = await api(`${BASE}/search/latest`);
+    if (!data || !Array.isArray(data.items) || data.items.length === 0) return;
+    if (data.query) $("search-q").value = data.query;
+    state.result = data.items;
+    renderResults();
+  } catch {
+    // 读不到上次结果不影响正常搜索
   }
 }
 
@@ -472,6 +494,9 @@ function bindTabs() {
       }
     });
   }
+  const initial = (location.hash || "").replace(/^#/, "");
+  const wanted = buttons.find((button) => button.dataset.tab === initial);
+  if (wanted) wanted.click();
 }
 
 function bind() {
@@ -508,4 +533,6 @@ function bind() {
 
 applyTheme();
 bind();
-loadAll().catch((error) => toast(error.message, "err"));
+loadAll()
+  .then(loadLatest)
+  .catch((error) => toast(error.message, "err"));

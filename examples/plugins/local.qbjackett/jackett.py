@@ -52,6 +52,7 @@ class JackettResult:
             "published": self.published,
             "indexer": self.indexer,
             "category": self.category,
+            "infohash": self.infohash,
             "has_torrent": bool(self.link),
             "has_magnet": bool(self.magnet),
         }

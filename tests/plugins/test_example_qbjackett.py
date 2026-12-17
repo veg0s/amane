@@ -465,3 +465,78 @@ def test_poll_noop_when_qb_unconfigured(qbj: ModuleType, tmp_path: Path) -> None
     asyncio.run(poller.tick())
     assert host.scans == []
     assert not (tmp_path / "state.json").exists()
+
+
+# --- 搜索缓存 (落盘 ≤1 MiB + 最近一次回显) ---
+
+
+def test_search_cache_persists_latest_and_keeps_secret_server_side(qbj: ModuleType, tmp_path: Path) -> None:
+    cache_path = tmp_path / "search-cache.json"
+    cache = qbj.routes.SearchCache(cache_path)
+    results = [
+        qbj.jackett.JackettResult(
+            key="k1",
+            title="ABP-123 结果",
+            size=100,
+            seeders=3,
+            link="http://jackett.local/dl/x?apikey=SECRET",
+            infohash="aa",
+            indexer="1337x",
+        )
+    ]
+    asyncio.run(cache.put("ABP-123", "all", results))
+
+    reloaded = qbj.routes.SearchCache(cache_path)
+    latest = reloaded.latest()
+    assert latest["query"] == "ABP-123"
+    assert latest["count"] == 1
+    assert latest["items"][0]["title"] == "ABP-123 结果"
+    # 对外回显不能带 link / apikey
+    assert "link" not in latest["items"][0] and "SECRET" not in str(latest)
+    # 服务端按 key 还能取回真实链接
+    found = asyncio.run(reloaded.get("k1"))
+    assert found is not None and "SECRET" in found.link
+
+
+def test_search_cache_caps_file_at_one_mib(qbj: ModuleType, tmp_path: Path) -> None:
+    cache_path = tmp_path / "search-cache.json"
+    cache = qbj.routes.SearchCache(cache_path)
+    results = [
+        qbj.jackett.JackettResult(key=f"k{i}", title=f"{i}-" + "x" * 60_000, link=f"http://j/dl?i={i}")
+        for i in range(40)
+    ]
+    asyncio.run(cache.put("big", "all", results))
+
+    assert cache_path.stat().st_size <= 1024 * 1024
+    reloaded = qbj.routes.SearchCache(cache_path)
+    assert 0 < reloaded.latest()["count"] < len(results)
+
+
+def test_routes_search_persists_and_latest_reads_back(qbj: ModuleType, tmp_path: Path) -> None:
+    web = FakeWeb({("GET", "/api/v2.0/indexers/all/results/torznab/api"): FakeResponse(content=TORZNAB_XML.encode())})
+    config = qbj.config_model.Config.model_validate(
+        {"jackett": {"url": "http://jackett.local:9117", "api_key": "SECRET"}}
+    )
+    routes = qbj.routes.Routes(
+        context=None,  # type: ignore[arg-type]
+        config=config,
+        web_client=web,
+        staging_dir=tmp_path / "staging",
+        data_dir=tmp_path,
+    )
+
+    data = asyncio.run(routes.search({"query": "ABP-123"}))
+    assert data["query"] == "ABP-123" and data["count"] == 1
+    assert (tmp_path / "search-cache.json").is_file()
+
+    # 模拟"重启后重建 Routes": 新实例从磁盘读回最近一次结果
+    rebuilt = qbj.routes.Routes(
+        context=None,  # type: ignore[arg-type]
+        config=config,
+        web_client=FakeWeb(),
+        staging_dir=tmp_path / "staging",
+        data_dir=tmp_path,
+    )
+    latest = asyncio.run(rebuilt.search_latest())
+    assert latest["query"] == "ABP-123"
+    assert [item["title"] for item in latest["items"]] == ["ABP-123 测试标题"]

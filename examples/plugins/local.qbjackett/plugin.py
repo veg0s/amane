@@ -96,11 +96,13 @@ class Plugin(IntegrationPlugin):
             config=settings,
             web_client=context.web_client,
             staging_dir=staging_dir,
+            data_dir=context.data_dir,
         )
         return [
             PluginRoute(method="POST", path="qb/test", handler=_json(handler.test_qb)),
             PluginRoute(method="POST", path="jackett/test", handler=_json(handler.test_jackett)),
             PluginRoute(method="POST", path="jackett/search", handler=_json(handler.search)),
+            PluginRoute(method="GET", path="search/latest", handler=_state(handler.search_latest)),
             PluginRoute(method="POST", path="download", handler=_json(handler.download)),
             PluginRoute(method="GET", path="state", handler=_state(handler.state)),
         ]
