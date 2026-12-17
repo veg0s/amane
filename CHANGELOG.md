@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.33.3
+
+### 🐛 修复
+
+- **保存插件配置 500**: 表单把空的选填项以 `null` 提交时, 配置写进 TOML 会抛 `TypeError: Object of type 'NoneType' is not TOML serializable`.
+  `model_dump(exclude_none=True)` 只管 pydantic 字段, 管不到 `PluginConfig.config` 这类裸 dict; 写盘前递归剔除 `None` (读回时由字段默认值补齐, 与显式 `null` 等价)
+
 ## v0.33.2
 
 容器化验证暴露的兼容性问题, 只影响集成插件, 服务端与前端无变化.

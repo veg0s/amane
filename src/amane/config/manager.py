@@ -930,6 +930,20 @@ class HotSettings(BaseModel):
     plugins: dict[str, PluginConfig] = Field(default_factory=dict, json_schema_extra={"x-hidden": True})
 
 
+def _without_none(value: Any) -> Any:
+    """递归剔掉 dict / list 里的 ``None``.
+
+    ``model_dump(exclude_none=True)`` 只管 pydantic 字段, 管不到 ``PluginConfig.config``
+    这类裸 dict 里的 null. TOML 没有 null, 写盘前必须去掉; 读回时 pydantic 会用字段默认值
+    补齐, 与显式 None 等价.
+    """
+    if isinstance(value, dict):
+        return {key: _without_none(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_without_none(item) for item in value if item is not None]
+    return value
+
+
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """仅两层. patch 中有而 base 中没有的 key 一并纳入."""
     result = {}
@@ -1019,7 +1033,7 @@ class ConfigManager:
         fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=".config_", suffix=".toml.tmp")
         try:
             with os.fdopen(fd, "wb") as f:
-                tomli_w.dump(data, f)
+                tomli_w.dump(_without_none(data), f)
             Path(tmp_path).replace(path)
         except BaseException:
             with contextlib.suppress(OSError):

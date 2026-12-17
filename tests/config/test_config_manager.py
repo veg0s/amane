@@ -575,6 +575,33 @@ class TestConfigManagerUpdate:
 
         assert data["network"]["proxy"] == "socks5://127.0.0.1:7890"
 
+    def test_plugin_config_none_values_pruned_on_persist(self, mgr: ConfigManager):
+        """插件配置是裸 dict, 其中的 None 不受 exclude_none 管辖; 写 TOML 前必须剔除.
+
+        表单把空的选填项以 null 提交时, 原先会抛 TypeError: NoneType is not TOML serializable.
+        """
+        mgr.update(
+            {
+                "plugins": {
+                    "local.qbjackett": {
+                        "config": {
+                            "qb": {"url": "http://qb:8080", "username": "admin", "api_key": None},
+                            "mappings": [{"tag": "amane", "library_id": 1, "savepath_override": None}],
+                        }
+                    }
+                }
+            }
+        )
+
+        with open(mgr.cold.config_path, "rb") as f:
+            data = tomllib.load(f)
+        saved = data["plugins"]["local.qbjackett"]["config"]
+        assert saved["qb"] == {"url": "http://qb:8080", "username": "admin"}
+        assert saved["mappings"] == [{"tag": "amane", "library_id": 1}]
+
+        reloaded = ConfigManager.with_cold(mgr.cold)
+        assert reloaded.hot.plugins["local.qbjackett"].config["qb"]["url"] == "http://qb:8080"
+
     def test_unknown_section_ignored(self, mgr: ConfigManager):
         """未知 section 被 Pydantic extra=forbid 拒绝"""
         with pytest.raises(ValidationError):
