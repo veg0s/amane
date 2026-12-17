@@ -29,7 +29,8 @@ _METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 MAX_PLUGIN_BODY_BYTES = 256 * 1024
 
 #: 单次插件处理的时间上限. 插件在事件循环上跑, 卡住会连带拖慢整个服务端.
-PLUGIN_ROUTE_TIMEOUT_S = 60.0
+#: 集成类插件可能同步等外部聚合搜索 (Jackett 全索引器实测 40s+), 留到 3 分钟.
+PLUGIN_ROUTE_TIMEOUT_S = 180.0
 
 
 @router.api_route("/{plugin_id}", methods=_METHODS, include_in_schema=False)

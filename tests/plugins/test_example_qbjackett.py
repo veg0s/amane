@@ -282,6 +282,8 @@ def test_jackett_search_parses_torznab(qbj: ModuleType) -> None:
     client = qbj.jackett.JackettClient(base_url="http://jackett.local:9117", api_key="SECRET", web=web)
 
     results = asyncio.run(client.search("ABP-123"))
+    # 聚合搜索要等 Jackett 问完所有索引器, 实测 40s+: 单次超时不能沿用 30s 那档
+    assert web.calls[0][2]["timeout"] == qbj.jackett.SEARCH_TIMEOUT_S == 120.0
     assert len(results) == 1
     found = results[0]
     assert found.title == "ABP-123 测试标题"

@@ -122,7 +122,8 @@ class Routes:
         config = self._config.jackett
         if not config.enabled:
             raise PluginHttpError(400, "索引器尚未配置: 请先在索引器设置里填写地址与 API Key")
-        client = JackettClient(base_url=config.url or "", api_key=config.api_key or "", web=self._web)
+        # 聚合搜索本身就要几十秒: 不重试, 一次没成由用户重按; 重试只会把网关预算耗光.
+        client = JackettClient(base_url=config.url or "", api_key=config.api_key or "", web=self._web, max_attempts=1)
         results = await client.search(query, indexer=indexer, limit=limit_value)
         await self._cache.put(results)
         return {"items": [result.public() for result in results], "count": len(results)}

@@ -18,6 +18,12 @@ from .netutil import use_proxy_for
 #: Torznab 一次最多返回的条数; Jackett 侧多数索引器上限 100.
 DEFAULT_LIMIT = 100
 
+#: 聚合搜索要让 Jackett 把所有索引器都问一遍 (多个站实测 40s 上下), 不能按单站的 20~30s 算.
+#: 宿主插件网关的单路由上限是 180s (PLUGIN_ROUTE_TIMEOUT_S), 这里留出余量.
+SEARCH_TIMEOUT_S = 120.0
+#: caps 只是能力探测, 一次应答就够; 短超时以便快速失败.
+CHECK_TIMEOUT_S = 20.0
+
 
 @dataclass(frozen=True, slots=True)
 class JackettResult:
@@ -83,7 +89,7 @@ class JackettClient:
         self._web = web
         self._max_attempts = max_attempts
 
-    async def _get(self, path: str, params: dict[str, str | int]) -> bytes:
+    async def _get(self, path: str, params: dict[str, str | int], *, timeout: float) -> bytes:
         query = urlencode({**params, "apikey": self._api_key})
         url = f"{self._base}{path}?{query}"
         try:
@@ -92,7 +98,7 @@ class JackettClient:
                 url,
                 headers={"Accept": "application/xml,text/xml;q=0.9,*/*;q=0.8"},
                 use_proxy=use_proxy_for(self._base),
-                timeout=30.0,
+                timeout=timeout,
                 max_attempts=self._max_attempts,
             )
         except SourceError as exc:
@@ -112,7 +118,7 @@ class JackettClient:
 
     async def check(self) -> str:
         """``t=caps`` 是 Torznab 的能力探测, 200 + 可解析即视为可用."""
-        payload = await self._get("/api/v2.0/indexers/all/results/torznab/api", {"t": "caps"})
+        payload = await self._get("/api/v2.0/indexers/all/results/torznab/api", {"t": "caps"}, timeout=CHECK_TIMEOUT_S)
         try:
             root = ET.fromstring(payload)
         except ET.ParseError as exc:
@@ -128,6 +134,7 @@ class JackettClient:
         payload = await self._get(
             f"/api/v2.0/indexers/{_safe_indexer(indexer)}/results/torznab/api",
             {"t": "search", "q": term, "limit": str(max(1, min(limit, 200)))},
+            timeout=SEARCH_TIMEOUT_S,
         )
         try:
             root = ET.fromstring(payload)
@@ -179,4 +186,7 @@ def _reason_text(exc: SourceError) -> str:
     status = getattr(exc, "http_status", None)
     if status:
         return f"HTTP {status}"
-    return getattr(exc, "reason", None) or "网络错误"
+    reason = str(getattr(exc, "reason", None) or "")
+    if "timeout" in reason.lower():
+        return "等待超时 (聚合搜索较慢时可关闭响应慢的索引器)"
+    return reason or "网络错误"
